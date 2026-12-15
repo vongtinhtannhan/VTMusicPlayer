@@ -14,6 +14,8 @@ import { useLibraryStore } from './useLibraryStore';
 import { CoverStore } from '../services/coverStore';
 import { hasTrackCover, resolveTrackCoverUrl } from '../utils/trackMedia';
 import { decideCrossfade } from '../utils/crossfade';
+import { pickRelatedTrack } from '../services/autoplay';
+import { usePrefsStore } from './usePrefsStore';
 import { LoudnessService, type LoudnessGain } from '../services/loudnessService';
 import { useAudioEffectsStore } from './useAudioEffectsStore';
 import { useToastStore } from './useToastStore';
@@ -47,6 +49,8 @@ interface PlayerState {
   /** Sleep timer set to "end of this track": pause when the playing track finishes. */
   sleepAtTrackEnd: boolean;
   loudnessInfo: LoudnessInfo;
+  /** Lặp đoạn A–B trong bài đang phát (giây); null = chưa đặt. */
+  abLoop: { a: number | null; b: number | null };
 
   // Actions
   playTrack: (track: Track, autoplay?: boolean, startAt?: number) => Promise<void>;
@@ -65,6 +69,9 @@ interface PlayerState {
   initAudioListeners: () => void;
   clearPlaybackError: () => void;
 
+  /** Bấm lần 1 đặt A, lần 2 đặt B, lần 3 xóa đoạn lặp. */
+  cycleAbLoop: () => void;
+  clearAbLoop: () => void;
   toggleMiniPlayer: (open?: boolean) => void;
   setCrossfadeSeconds: (sec: number) => void;
   startSleepTimer: (minutes: number) => void;
@@ -74,6 +81,13 @@ interface PlayerState {
 
 let sleepInterval: number | null = null;
 let crossfadeTriggered = false;
+// Gapless join: the next track was already started for this one (decided once per track).
+let gaplessTriggered = false;
+// Set right before a gapless playNext() so the transition uses a short seamless overlap.
+let gaplessJoin = false;
+// Start a gapless join this long before the end (timeupdate fires about every 250 ms).
+const GAPLESS_LEAD_SECONDS = 0.6;
+const GAPLESS_FADE_SECONDS = 0.25;
 let recordedTrackId: string | null = null;
 let activePlayRequest = 0;
 let wantsPlayback = false;
@@ -244,6 +258,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   sleepTimerTargetMinutes: null,
   sleepAtTrackEnd: false,
   loudnessInfo: { state: 'off' },
+  abLoop: { a: null, b: null },
 
   initAudioListeners: () => {
     remoteListenerCleanup?.();
@@ -361,6 +376,46 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           }
         }
       }
+
+      // Lặp đoạn A–B: quay về A khi chạm B.
+      const { abLoop } = get();
+      if (abLoop.a !== null && abLoop.b !== null && ct >= abLoop.b && !active().seeking) {
+        audioEngine.seek(abLoop.a);
+        set({ currentTime: abLoop.a });
+        return;
+      }
+
+      // Gapless: nối thẳng sang bài kế tiếp ngay trước khi bài này hết, kể cả khi crossfade tắt
+      // hoặc bị bỏ qua (cùng album). Bài cũ vẫn phát nốt phần đuôi trên deck còn lại.
+      if (
+        usePrefsStore.getState().gapless &&
+        isPlaying &&
+        abLoop.a === null &&
+        !gaplessTriggered &&
+        !automaticTransitionPending &&
+        !get().sleepAtTrackEnd &&
+        !get().isLoading &&
+        repeatMode !== 'one' &&
+        !audioEngine.hasExclusiveSession() &&
+        dur > 0 &&
+        currentTrack
+      ) {
+        const wallSecondsLeft = (dur - ct) / (get().playbackRate || 1);
+        if (wallSecondsLeft <= GAPLESS_LEAD_SECONDS) {
+          gaplessTriggered = true;
+          const upcoming = peekNextTrack(repeatMode);
+          if (
+            upcoming && upcoming.id !== currentTrack.id &&
+            currentTrack.source !== 'radio' && currentTrack.source !== 'podcast' && !currentTrack.isLiveStream &&
+            upcoming.source !== 'radio' && upcoming.source !== 'podcast' &&
+            audioEngine.canCrossfade() && !useAudioOutputStore.getState().exclusiveEnabled
+          ) {
+            automaticTransitionPending = true;
+            gaplessJoin = true;
+            void playNext(true);
+          }
+        }
+      }
     };
 
     audio.onloadedmetadata = () => {
@@ -369,6 +424,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (loadedPodcastId && audioEngine.getDuration() > 0) saveLoadedPodcastPosition();
       audioEngine.setPlaybackRate(get().playbackRate);
       crossfadeTriggered = false;
+      gaplessTriggered = false;
     };
 
     audio.onplay = (event) => {
@@ -525,7 +581,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const crossfadeSeconds = autoplay ? pendingCrossfadeSeconds : null;
     pendingCrossfadeSeconds = null;
     automaticTransitionPending = false;
+    if (get().abLoop.a !== null) set({ abLoop: { a: null, b: null } });
     crossfadeTriggered = false;
+    gaplessTriggered = false;
     audioEngine.cancelFade();
     const requestId = ++activePlayRequest;
     if (!skippingAfterFailure) consecutiveFailures = 0;
@@ -680,6 +738,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     wantsPlayback = false;
     automaticTransitionPending = false;
     crossfadeTriggered = false;
+    gaplessTriggered = false;
     pendingCrossfadeSeconds = null;
     audioEngine.cancelFade();
     saveLoadedPodcastPosition();
@@ -695,6 +754,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     wantsPlayback = false;
     automaticTransitionPending = false;
     crossfadeTriggered = false;
+    gaplessTriggered = false;
     audioEngine.cancelFade();
     activePlayRequest++;
     saveLoadedPodcastPosition();
@@ -778,7 +838,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     audioEngine.seek(target);
     lastObservedAudioTime = target;
     // Seeking back before the fade point makes the crossfade decision again.
-    if (!automaticTransitionPending) crossfadeTriggered = false;
+    if (!automaticTransitionPending) { crossfadeTriggered = false; gaplessTriggered = false; }
     set({ currentTime: target });
   },
 
@@ -816,6 +876,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const outgoing = queueStore.currentTrack;
     if (!isCrossfade) {
       automaticTransitionPending = false;
+      gaplessJoin = false;
       crossfadeTriggered = true;
       audioEngine.cancelFade();
       audioEngine.setVolume(get().isMuted ? 0 : get().volume);
@@ -830,6 +891,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // Next while playing crossfades too (same rules as the automatic transition).
     const start = (track: Track) => {
       pendingCrossfadeSeconds = planCrossfade(outgoing, track, crossfadeSeconds);
+      if (gaplessJoin) {
+        // Gapless join: a short overlap only when the regular crossfade does not apply.
+        if (pendingCrossfadeSeconds === null && outgoing && audioEngine.canCrossfade()) pendingCrossfadeSeconds = GAPLESS_FADE_SECONDS;
+        gaplessJoin = false;
+      }
       return playTrack(track);
     };
     const nextTrack = queueStore.nextTrack(automatic);
@@ -846,6 +912,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       seek(0);
       await resume();
     } else {
+      gaplessJoin = false;
+      const related = automatic && usePrefsStore.getState().autoplayRelated && outgoing?.source === 'local'
+        ? pickRelatedTrack(
+          useLibraryStore.getState().tracks,
+          outgoing,
+          new Set(queueStore.queue.map((entry) => entry.id)),
+        )
+        : null;
+      if (related) {
+        queueStore.addToQueue(related);
+        const queued = useQueueStore.getState().nextTrack(true);
+        if (queued) {
+          useToastStore.getState().show({ tone: 'info', title: 'Tự phát tiếp', message: `Hết hàng đợi, đang phát "${queued.title}" – ${queued.artist}.` });
+          await start(queued);
+          return;
+        }
+      }
       get().pause();
     }
   },
@@ -869,6 +952,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       seek(0);
     }
   },
+
+  cycleAbLoop: () => {
+    const { abLoop, currentTime, duration } = get();
+    if (!(duration > 0) || audioEngine.hasExclusiveSession()) return;
+    if (abLoop.a === null) set({ abLoop: { a: currentTime, b: null } });
+    else if (abLoop.b === null) {
+      // Đoạn lặp tối thiểu 1 giây; B trước A thì đổi chỗ.
+      const a = Math.min(abLoop.a, currentTime);
+      const b = Math.max(abLoop.a, currentTime);
+      set({ abLoop: b - a >= 1 ? { a, b } : { a: abLoop.a, b: null } });
+    } else set({ abLoop: { a: null, b: null } });
+  },
+
+  clearAbLoop: () => set({ abLoop: { a: null, b: null } }),
 
   toggleMiniPlayer: (open?: boolean) => {
     const next = typeof open === 'boolean' ? open : !get().isMiniPlayer;

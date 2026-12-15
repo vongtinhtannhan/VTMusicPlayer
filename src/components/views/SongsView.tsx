@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useState, useRef } from 'react';
 import { LoadingFallback } from '../ui/LoadingStatus';
+import { StarRating } from '../ui/StarRating';
 import {
   Play,
   Pause,
@@ -64,6 +65,7 @@ export const SongsView: React.FC = () => {
   const searchScope = useLibraryStore((s) => s.searchScope);
   const selectedGenre = useLibraryStore((s) => s.selectedGenre);
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
+  const setRating = useLibraryStore((s) => s.setRating);
   const importFiles = useLibraryStore((s) => s.importFiles);
   const importResult = useLibraryStore((s) => s.importResult);
   const clearImportResult = useLibraryStore((s) => s.clearImportResult);
@@ -416,6 +418,15 @@ export const SongsView: React.FC = () => {
                         >
                           {track.artist}
                         </button>
+                        {track.source === 'local' && (
+                          <StarRating
+                            rating={track.rating}
+                            size={10}
+                            label={track.title}
+                            onChange={(value) => void setRating(track.id, value).catch(() => {})}
+                            className={`shrink-0 ml-1 ${track.rating ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+                          />
+                        )}
                         {track.source === 'subsonic' && (
                           <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
                             Navidrome

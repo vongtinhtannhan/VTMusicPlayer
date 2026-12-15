@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { WindowedRows } from '../ui/WindowedRows';
 import { PagedGrid } from '../ui/PagedGrid';
-import { ArrowLeft, Play, Pause, Shuffle, Disc3, Mic2, Music, Heart, Clock, Image as ImageIcon } from 'lucide-react';
+import { ArrowLeft, Play, Pause, Shuffle, Disc3, Mic2, Music, Heart, Clock, Image as ImageIcon, Tags } from 'lucide-react';
+import { BatchTagEditorModal } from '../modals/BatchTagEditorModal';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useQueueStore } from '../../stores/useQueueStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -51,6 +52,7 @@ export const CollectionDetailView: React.FC<{ target: BrowseTarget }> = ({ targe
   const albumIsFavorite = useFavoriteAlbumsStore((s) => target.type === 'album' && s.favorites.some((f) => f.key === albumKey(target.album)));
   const toggleFavoriteAlbum = useFavoriteAlbumsStore((s) => s.toggleFavorite);
   const [shareInfo, setShareInfo] = useState<AlbumShareInfo | null>(null);
+  const [batchEditing, setBatchEditing] = useState(false);
 
   const { list, albums, coverTrack, year, albumArtist } = useMemo(() => {
     if (target.type === 'album') {
@@ -177,6 +179,16 @@ export const CollectionDetailView: React.FC<{ target: BrowseTarget }> = ({ targe
                 >
                   <Heart size={14} className={albumIsFavorite ? 'fill-current' : ''} />
                   <span>{albumIsFavorite ? 'Đã yêu thích' : 'Yêu thích'}</span>
+                </button>
+              )}
+              {list.some((t) => t.source === 'local') && (
+                <button
+                  onClick={() => setBatchEditing(true)}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 hover:text-white font-semibold text-xs transition-all"
+                  title={isAlbum ? 'Sửa nghệ sĩ, album, thể loại, năm cho cả album' : 'Sửa album, thể loại, năm cho mọi bài của nghệ sĩ'}
+                >
+                  <Tags size={14} />
+                  <span>Sửa thẻ hàng loạt</span>
                 </button>
               )}
               {isAlbum && (
@@ -328,6 +340,18 @@ export const CollectionDetailView: React.FC<{ target: BrowseTarget }> = ({ targe
       )}
 
       {shareInfo && <AlbumShareModal info={shareInfo} onClose={() => setShareInfo(null)} />}
+      {batchEditing && (
+        <BatchTagEditorModal
+          tracks={list}
+          title={title}
+          onClose={() => setBatchEditing(false)}
+          onSaved={(changes) => {
+            // Màn hình này duyệt theo tên; đổi tên thì chuyển sang tên mới để không bị trống.
+            if (isAlbum && changes.album) openAlbum(changes.album);
+            else if (!isAlbum && changes.artist) openArtist(changes.artist);
+          }}
+        />
+      )}
     </div>
   );
 };

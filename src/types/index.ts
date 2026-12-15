@@ -36,6 +36,8 @@ export interface Track {
   isLossless?: boolean; // True for FLAC, ALAC, WAV, AIFF
   isHiRes?: boolean; // True for >= 24-bit / 48kHz or > 48kHz
 
+  /** Điểm đánh giá của người dùng, 1–5 (không có = chưa chấm). */
+  rating?: number;
   isFavorite?: boolean;
   /** When the track was last marked as favourite (ms). Missing on favourites saved by older versions. */
   favoritedAt?: number;

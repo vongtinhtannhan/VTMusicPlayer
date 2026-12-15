@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { StarRating } from '../ui/StarRating';
 import { accentAlpha, accentPalette } from '../../utils/accent';
 import {
   Play,
@@ -94,6 +95,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const toggleRepeat = usePlayerStore((s) => s.toggleRepeat);
+  const abLoop = usePlayerStore((s) => s.abLoop);
+  const cycleAbLoop = usePlayerStore((s) => s.cycleAbLoop);
   const playNext = usePlayerStore((s) => s.playNext);
   const playPrevious = usePlayerStore((s) => s.playPrevious);
   const initAudioListeners = usePlayerStore((s) => s.initAudioListeners);
@@ -104,8 +107,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const toggleShuffle = useQueueStore((s) => s.toggleShuffle);
 
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
+  const setRating = useLibraryStore((s) => s.setRating);
   // The queue holds copies of tracks, so read the favourite flag from the library (the source of truth).
   const currentTrackId = currentTrack?.id;
+  const currentRating = useLibraryStore((s) => s.tracks.find((t) => t.id === currentTrackId)?.rating ?? 0);
   const isCurrentFavorite = useLibraryStore((s) => {
     if (!currentTrackId) return false;
     return Boolean(s.tracks.find((t) => t.id === currentTrackId)?.isFavorite);
@@ -287,6 +292,15 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               )}
             </div>
 
+            {currentTrack.source === 'local' && (
+              <StarRating
+                rating={currentRating}
+                size={13}
+                label={currentTrack.title}
+                onChange={(value) => void setRating(currentTrack.id, value).catch(() => {})}
+                className="hidden xl:inline-flex shrink-0"
+              />
+            )}
             {!currentTrack.isLiveStream && (
               <button
                 onClick={() => void toggleFavorite(currentTrack.id).catch(() => {})}
@@ -386,6 +400,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           >
             {repeatMode === 'one' ? <Repeat1 size={17} /> : <Repeat size={17} />}
           </button>
+
+          {/* Lặp đoạn A–B */}
+          {!currentTrack?.isLiveStream && currentTrack?.source !== 'radio' && (
+            <button
+              onClick={cycleAbLoop}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide transition-colors ${
+                abLoop.a !== null ? 'text-rose-400 bg-rose-500/15 hover:text-rose-300' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+              title={abLoop.a === null ? 'Lặp đoạn A–B: bấm để đặt điểm A'
+                : abLoop.b === null ? 'Bấm để đặt điểm B và bắt đầu lặp' : 'Bấm để tắt lặp đoạn A–B'}
+              aria-label="Lặp đoạn A–B"
+              aria-pressed={abLoop.a !== null}
+            >
+              {abLoop.a === null ? 'A–B' : abLoop.b === null ? 'A–' : 'A–B ✕'}
+            </button>
+          )}
 
           {/* Visualizer bars */}
           <div className="playerbar-optional ml-2 pl-2 border-l border-white/10 hidden sm:block">

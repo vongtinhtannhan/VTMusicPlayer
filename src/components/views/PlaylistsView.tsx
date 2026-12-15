@@ -1,7 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { beginLoading } from '../../stores/useLoadingTasks';
 import { WindowedRows } from '../ui/WindowedRows';
-import { Play, Plus, Trash2, ListMusic, Music, Flame, Sparkles, Clock, Heart, Disc, Upload, Download, X } from 'lucide-react';
+import { Play, Plus, Trash2, ListMusic, Music, Flame, Sparkles, Clock, Heart, Disc, Upload, Download, X, Pencil, Star } from 'lucide-react';
+import { SmartPlaylistEditorModal } from '../modals/SmartPlaylistEditorModal';
+import { useSmartPlaylistStore } from '../../stores/useSmartPlaylistStore';
+import { evaluateSmartPlaylist, type CustomSmartPlaylist } from '../../services/smartRules';
 import { decodeM3u, exportM3u, matchM3u, parseM3u, playlistNameFromFile } from '../../services/m3u';
 import { SMART_PLAYLIST_IDS, useLibraryStore } from '../../stores/useLibraryStore';
 import { useQueueStore } from '../../stores/useQueueStore';
@@ -91,11 +94,28 @@ export const PlaylistsView: React.FC = () => {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const trackMap = useStatsStore((s) => s.trackMap);
 
+  const customSmart = useSmartPlaylistStore((s) => s.items);
+  const removeCustomSmart = useSmartPlaylistStore((s) => s.remove);
+  const [editingSmart, setEditingSmart] = useState<CustomSmartPlaylist | 'new' | null>(null);
+
   const selectedPlaylist = playlists.find((playlist) => playlist.id === activePlaylistId);
-  const smartPlaylists = useMemo(() => SMART_PLAYLISTS.map((playlist) => ({
-    ...playlist,
-    tracks: playlist.getTracks(tracks, trackMap),
-  })), [tracks, trackMap]);
+  const smartPlaylists = useMemo(() => [
+    ...SMART_PLAYLISTS.map((playlist) => ({
+      ...playlist,
+      custom: undefined as CustomSmartPlaylist | undefined,
+      tracks: playlist.getTracks(tracks, trackMap),
+    })),
+    ...customSmart.map((def) => ({
+      id: def.id,
+      name: def.name,
+      badge: 'TÙY CHỈNH',
+      description: `${def.rules.length} điều kiện (${def.match === 'all' ? 'khớp tất cả' : 'khớp bất kỳ'})`,
+      icon: Star,
+      colorClass: 'text-amber-400 bg-amber-500/15 border-amber-500/30',
+      custom: def as CustomSmartPlaylist | undefined,
+      tracks: evaluateSmartPlaylist(tracks, def, (id) => trackMap[id]?.count || 0),
+    })),
+  ], [tracks, trackMap, customSmart]);
   const activeSmart = selectedPlaylist ? undefined
     : smartPlaylists.find((playlist) => playlist.id === activePlaylistId) ?? smartPlaylists[0];
   const currentTracks = useMemo(() => {
@@ -163,13 +183,28 @@ export const PlaylistsView: React.FC = () => {
 
   return (
     <div className="flex-1 flex h-full overflow-hidden select-none">
+      {editingSmart && (
+        <SmartPlaylistEditorModal
+          initial={editingSmart === 'new' ? undefined : editingSmart}
+          onClose={() => setEditingSmart(null)}
+          onSaved={(saved) => openPlaylist(saved.id)}
+        />
+      )}
       {/* Left Column: Playlists Sidebar */}
       <div className="w-80 border-r border-white/5 flex flex-col p-5 overflow-y-auto space-y-6">
         {/* Smart Playlists Section */}
         <div>
           <div className="flex items-center gap-2 text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-2.5 px-2">
             <Sparkles size={13} className="text-rose-400" />
-            <span>Danh sách phát thông minh</span>
+            <span className="flex-1">Danh sách phát thông minh</span>
+            <button
+              onClick={() => setEditingSmart('new')}
+              className="p-1 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition-colors"
+              title="Tạo smart playlist theo điều kiện của bạn"
+              aria-label="Tạo smart playlist"
+            >
+              <Plus size={14} />
+            </button>
           </div>
 
           <div className="space-y-1">
@@ -178,12 +213,12 @@ export const PlaylistsView: React.FC = () => {
               const Icon = sp.icon;
 
               return (
+                <div key={sp.id} className="group flex items-center gap-1">
                 <button
                   type="button"
-                  key={sp.id}
                   onClick={() => openPlaylist(sp.id)}
                   aria-current={isSelected ? 'true' : undefined}
-                  className={`flex w-full items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer text-xs transition-all ${
+                  className={`flex min-w-0 flex-1 items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer text-xs transition-all ${
                     isSelected
                       ? 'bg-rose-500/15 text-white font-semibold border border-rose-500/20 shadow-sm'
                       : 'hover:bg-white/5 text-zinc-400 hover:text-white'
@@ -197,6 +232,20 @@ export const PlaylistsView: React.FC = () => {
                     {sp.tracks.length}
                   </span>
                 </button>
+                {sp.custom && (
+                  <div className="flex shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                    <button onClick={() => setEditingSmart(sp.custom!)} className="p-1 text-zinc-500 hover:text-white" title="Sửa" aria-label={`Sửa ${sp.name}`}><Pencil size={12} /></button>
+                    <button
+                      onClick={() => {
+                        if (!window.confirm(`Xóa smart playlist "${sp.name}"?`)) return;
+                        removeCustomSmart(sp.id);
+                        if (activePlaylistId === sp.id) openPlaylist(SMART_PLAYLIST_IDS.topPlayed);
+                      }}
+                      className="p-1 text-zinc-500 hover:text-rose-400" title="Xóa" aria-label={`Xóa ${sp.name}`}
+                    ><Trash2 size={12} /></button>
+                  </div>
+                )}
+                </div>
               );
             })}
           </div>

@@ -1,8 +1,8 @@
-# 🎵 VT Music Player Pro v1.3.3
+# 🎵 VT Music Player Pro v1.3.5
 
 > **Phần mềm nghe nhạc & Podcasts chất lượng cao trên PC với giao diện hiện đại, kế thừa và hoàn thiện toàn bộ các tính năng từ dự án Aonsoku cùng những tiện ích âm thanh chuyên sâu.**
 
-![Version](https://img.shields.io/badge/version-1.3.3-rose)
+![Version](https://img.shields.io/badge/version-1.3.5-rose)
 ![Framework](https://img.shields.io/badge/React-19-blue)
 ![Desktop](https://img.shields.io/badge/Electron-45-teal)
 ![Styling](https://img.shields.io/badge/Tailwind-v4-cyan)
@@ -76,27 +76,44 @@
 ### 8. 🏷️ Chỉnh sửa thông tin bài hát (ID3 Tag Editor)
 * Nút chỉnh sửa thẻ bài hát trực tiếp trên danh sách nhạc: Cho phép sửa lại **Tiêu đề, Ca sĩ, Album, Thể loại, Năm phát hành** và lưu bền vững vào IndexedDB.
 
-### 7. 💽 Chế độ trình phát thu nhỏ (Mini Player)
+### 9. 💽 Chế độ trình phát thu nhỏ (Mini Player)
 * Bấm biểu tượng Mini Player hoặc nhấn phím tắt **`N`**.
 * Widget thu nhỏ phong cách **đĩa than (Vinyl) xoay tròn** theo điệu nhạc.
 
-### 8. 📻 Đài phát thanh Internet trực tuyến 24/7 (Live Radio)
+### 10. 📻 Đài phát thanh Internet trực tuyến 24/7 (Live Radio)
 * Tích hợp sẵn các luồng Radio stream trực tiếp (Lofi Girl, Smooth Jazz, Classic Rock, EDM, Top Hits) và cho phép thêm link stream riêng.
 
-### 9. 📻 Đồng bộ Scrobble âm nhạc (Last.fm & ListenBrainz)
+### 11. 📻 Đồng bộ Scrobble âm nhạc (Last.fm & ListenBrainz)
 * Tự động ghi nhận lịch sử nghe nhạc (*Scrobble*) khi bạn nghe được >= 50% thời lượng bài hát, lưu lại lịch sử trực quan trong Cài đặt.
 
-### 10. 🌙 Hẹn giờ tắt nhạc (Sleep Timer) & Chuyển bài mượt mà (Crossfade)
+### 12. 🌙 Hẹn giờ tắt nhạc (Sleep Timer) & Chuyển bài mượt mà (Crossfade)
 * **Sleep Timer:** Hẹn giờ dừng nhạc kèm hiệu ứng mờ dần âm lượng (*fade out*) trong 15 giây cuối.
 * **Crossfade:** Chuyển bài mượt mà giữa bài cũ và bài mới (0s - 10s).
 
-### 11. 💻 Tích hợp sâu vào Windows & Bản Desktop Electron
+### 13. 💻 Tích hợp sâu vào Windows & Bản Desktop Electron
 * **Global System Hotkeys (Phím tắt toàn cục chạy ngầm):**
   * `Ctrl + Alt + Space`: Play / Pause (ngay cả khi ứng dụng đang thu nhỏ).
   * `Ctrl + Alt + Right`: Next bài.
   * `Ctrl + Alt + Left`: Previous bài.
 * **Discord Rich Presence (RPC):** Gửi thông tin bài hát đang phát sang ứng dụng Discord.
 * **Windows MediaSession API:** Phím cứng trên bàn phím & widget âm lượng Windows.
+
+### 14. 💾 Sao lưu & khôi phục dữ liệu cá nhân
+* **Cài đặt ➔ Thư viện ➔ Sao lưu ra tệp…** lưu playlist, smart playlist, yêu thích, số sao, thẻ đã sửa, lời bài hát đính kèm và cài đặt vào một tệp JSON.
+* **Khôi phục từ tệp…** gộp dữ liệu vào thư viện hiện tại; bài hát được nhận diện theo đường dẫn tệp (hoặc tiêu đề + nghệ sĩ + album + thời lượng), nên hãy thêm lại thư mục nhạc trước khi khôi phục.
+* Không sao lưu tệp nhạc, ảnh bìa, cấu hình Subsonic/Scrobble (chứa mật khẩu). Thống kê nghe nhạc có mục xuất riêng trong **VT Wrapped**.
+
+### 15. ⭐ Chấm sao & Smart Playlist tự định nghĩa
+* Chấm 1–5 sao cho từng bài ở danh sách *Bài hát* (di chuột vào dòng) hoặc ở thanh phát nhạc; bấm lại đúng số sao để bỏ chấm.
+* Ở mục *Playlist ➔ Danh sách phát thông minh*, bấm **+** để tạo smart playlist theo điều kiện: số sao, thể loại, năm, nghệ sĩ, album, lượt nghe, yêu thích, chất lượng (Hi-Res/Lossless/nén), ngày thêm, thời lượng; khớp *tất cả* hoặc *bất kỳ*, kèm sắp xếp và giới hạn số bài.
+
+### 16. 🔁 Lặp đoạn A–B, Gapless & Tự phát tiếp
+* **A–B:** nút *A–B* ở thanh phát nhạc: bấm lần 1 đặt điểm A, lần 2 đặt điểm B và lặp đoạn, lần 3 tắt. Tự xóa khi đổi bài.
+* **Phát liền mạch (Gapless)** *(Cài đặt ➔ Chung, mặc định tắt)*: nối bài kế tiếp ngay trước khi bài hiện tại hết bằng chồng âm rất ngắn (~0,25 giây), cả khi crossfade tắt hoặc bị bỏ qua cho bài liền nhau cùng album. Không áp dụng cho chế độ Exclusive, radio, podcast.
+* **Tự phát tiếp** *(Cài đặt ➔ Chung, mặc định tắt)*: hết hàng đợi thì chọn bài liên quan trong thư viện (cùng nghệ sĩ/thể loại, ưu tiên nhiều sao), chỉ dùng dữ liệu cục bộ.
+
+### 17. 🏷️ Sửa thẻ hàng loạt
+* Mở một album hoặc nghệ sĩ ➔ **Sửa thẻ hàng loạt** để đổi nghệ sĩ/album/thể loại/năm cho mọi bài cùng lúc (trường để trống thì giữ nguyên). Chỉ đổi trong thư viện ứng dụng, không sửa tệp gốc.
 
 ---
 

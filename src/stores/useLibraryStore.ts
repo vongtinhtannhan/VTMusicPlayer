@@ -10,6 +10,8 @@ import { usePodcastStore } from './usePodcastStore';
 import { useStatsStore } from './useStatsStore';
 import { startupTab, saveLastTab } from './usePrefsStore';
 import { CoverStore } from '../services/coverStore';
+import { applyBackup, type RestoreResult } from '../services/backup';
+import { isCustomSmartId } from '../services/smartRules';
 import { albumKey, artistKey, displayAlbum, displayArtist, type BrowseTarget } from '../utils/libraryGroups';
 
 export type SearchScope = 'all' | 'title' | 'artist' | 'album' | 'genre';
@@ -34,6 +36,10 @@ interface LibraryState {
   importFiles: (files: Array<File | ScannedAudio>, options?: ImportBatchOptions, mode?: { refreshMetadata?: boolean; replaceTrackId?: string }) => Promise<Track[]>;
   clearImportResult: () => void;
   toggleFavorite: (trackId: string) => Promise<void>;
+  /** Chấm sao 1–5; 0 hoặc trùng điểm hiện tại = bỏ chấm. */
+  setRating: (trackId: string, rating: number) => Promise<void>;
+  updateTracksMetadata: (trackIds: string[], updates: Partial<Pick<Track, 'artist' | 'album' | 'genre' | 'year'>>) => Promise<void>;
+  restoreFromBackup: (backup: import('../services/backup').LibraryBackup) => Promise<RestoreResult>;
   createPlaylist: (name: string, description?: string) => Promise<Playlist>;
   /** A new playlist holding `trackIds` in order (duplicates dropped), e.g. from an imported M3U. */
   createPlaylistWithTracks: (name: string, trackIds: string[]) => Promise<Playlist>;
@@ -395,7 +401,7 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
       const { tracks: storedTracks, playlists: storedPlaylists } = snapshot;
 
       const { activePlaylistId, activeTab } = getStore();
-      const missingPlaylist = activePlaylistId !== null && !smartPlaylistIds.has(activePlaylistId)
+      const missingPlaylist = activePlaylistId !== null && !smartPlaylistIds.has(activePlaylistId) && !isCustomSmartId(activePlaylistId)
         && !storedPlaylists.some((playlist) => playlist.id === activePlaylistId);
       if (missingPlaylist) saveLastPlaylist(null);
       setStore({
@@ -739,6 +745,42 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
     await persistLibrary();
   },
 
+  setRating: async (trackId, rating) => {
+    const value = Math.max(0, Math.min(5, Math.round(rating)));
+    const updated = getStore().tracks.map((t) => {
+      if (t.id !== trackId) return t;
+      if (value === 0 || t.rating === value) {
+        const { rating: _removed, ...rest } = t;
+        return rest as Track;
+      }
+      return { ...t, rating: value };
+    });
+    setStore({ tracks: updated });
+    await persistLibrary();
+  },
+
+  updateTracksMetadata: async (trackIds, updates) => {
+    const ids = new Set(trackIds);
+    const clean: Partial<Track> = {};
+    for (const key of ['artist', 'album', 'genre'] as const) {
+      const value = updates[key];
+      if (typeof value === 'string' && value.trim()) clean[key] = value.trim();
+    }
+    if (typeof updates.year === 'number' && Number.isFinite(updates.year) && updates.year > 0) clean.year = Math.round(updates.year);
+    if (ids.size === 0 || Object.keys(clean).length === 0) return;
+    setStore({ tracks: getStore().tracks.map((t) => (ids.has(t.id) && t.source === 'local' ? { ...t, ...clean } : t)) });
+    await persistLibrary();
+  },
+
+  restoreFromBackup: async (backup) => {
+    await getStore().initLibrary();
+    const { tracks, playlists } = getStore();
+    const result = applyBackup(tracks, playlists, backup);
+    setStore({ tracks: result.tracks, playlists: result.playlists });
+    await persistLibrary();
+    return result;
+  },
+
   createPlaylist: async (name: string, description?: string) => {
     await getStore().initLibrary();
     const newPlaylist: Playlist = {
@@ -820,7 +862,7 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
   },
 
   openPlaylist: (playlistId: string) => {
-    if (!smartPlaylistIds.has(playlistId) && !getStore().playlists.some((playlist) => playlist.id === playlistId)) return;
+    if (!smartPlaylistIds.has(playlistId) && !isCustomSmartId(playlistId) && !getStore().playlists.some((playlist) => playlist.id === playlistId)) return;
     saveLastPlaylist(playlistId);
     saveLastTab('playlists');
     setStore({ activeTab: 'playlists', activePlaylistId: playlistId, browseTarget: null });

@@ -22,6 +22,10 @@ export interface Prefs {
   subsonicMaxBitRate: number;
   /** Background visual effects: 'full' = everything, 'light' = static backdrops, 'off' = plain and cheapest. */
   effects: EffectsLevel;
+  /** Nối liền hai bài kế tiếp không để khoảng lặng (kể cả cùng album). */
+  gapless: boolean;
+  /** Hết hàng đợi thì tự chọn bài liên quan trong thư viện để phát tiếp. */
+  autoplayRelated: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -35,6 +39,8 @@ export const DEFAULT_PREFS: Prefs = {
   podcastPlayedThreshold: 30,
   subsonicMaxBitRate: 0,
   effects: 'full',
+  gapless: false,
+  autoplayRelated: false,
 };
 
 const PREFS_KEY = 'vt_music_prefs';

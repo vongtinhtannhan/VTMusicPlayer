@@ -130,6 +130,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   });
   const [scrobbleLogs, setScrobbleLogs] = useState<ScrobbleLog[]>([]);
   const [offlineCopies, setOfflineCopies] = useState(() => AudioStorage.isOfflineCopyEnabled());
+  const [backupState, setBackupState] = useState<{ busy: boolean; kind: 'ok' | 'error'; text: string } | null>(null);
+  const backupInput = React.useRef<HTMLInputElement>(null);
   const [releaseState, setReleaseState] = useState<{ running: boolean; message: string }>({ running: false, message: '' });
 
   useEffect(() => {
@@ -248,6 +250,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     description="Giữ âm lượng, tốc độ phát, chế độ lặp, phát ngẫu nhiên và thời lượng crossfade giữa các lần mở."
                   >
                     <Toggle checked={prefs.rememberPlayback} onChange={(v) => setPref('rememberPlayback', v)} label="Nhớ cài đặt phát nhạc" />
+                  </SettingRow>
+                  <SettingRow
+                    title="Phát liền mạch (Gapless)"
+                    description="Nối bài kế tiếp ngay khi bài hiện tại sắp hết, không để khoảng lặng — hữu ích với album live hoặc nhạc liền mạch. Dùng một chồng âm rất ngắn (khoảng 0,25 giây); không áp dụng cho chế độ Exclusive, radio và podcast."
+                  >
+                    <Toggle checked={prefs.gapless} onChange={(v) => setPref('gapless', v)} label="Phát liền mạch" />
+                  </SettingRow>
+                  <SettingRow
+                    title="Tự phát tiếp khi hết hàng đợi"
+                    description="Khi bài cuối kết thúc, tự chọn một bài liên quan trong thư viện (cùng nghệ sĩ hoặc thể loại, ưu tiên bài nhiều sao) để nghe tiếp."
+                  >
+                    <Toggle checked={prefs.autoplayRelated} onChange={(v) => setPref('autoplayRelated', v)} label="Tự phát tiếp khi hết hàng đợi" />
                   </SettingRow>
                   <SettingRow
                     title="Đóng cửa sổ khi đang phát: thu nhỏ thành Mini Player"
@@ -645,6 +659,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     </div>
                   </div>
                 )}
+
+                <div className="p-4 rounded-2xl bg-zinc-900/60 border border-white/5 space-y-3">
+                  <div>
+                    <h5 className="text-xs font-bold text-white">Sao lưu &amp; khôi phục dữ liệu cá nhân</h5>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      Lưu playlist, smart playlist, yêu thích, số sao, thẻ đã sửa, lời bài hát đính kèm và cài đặt vào một tệp JSON.
+                      Không gồm tệp nhạc, ảnh bìa, thông tin đăng nhập Subsonic/Scrobble. Thống kê nghe nhạc có mục xuất riêng trong VT Wrapped.
+                      Khi khôi phục, bài hát được nhận diện theo đường dẫn tệp; hãy thêm lại thư mục nhạc trước.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      disabled={backupState?.busy}
+                      onClick={async () => {
+                        setBackupState({ busy: true, kind: 'ok', text: 'Đang tạo bản sao lưu…' });
+                        try {
+                          const { exportLibraryBackup } = await import('../../services/backupIo');
+                          const done = await exportLibraryBackup();
+                          setBackupState({ busy: false, kind: 'ok', text: `Đã sao lưu ${done.tracks} bài và ${done.playlists} playlist.` });
+                        } catch (error) {
+                          setBackupState({ busy: false, kind: 'error', text: error instanceof Error ? error.message : 'Sao lưu thất bại.' });
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-medium transition-colors disabled:opacity-50"
+                    >
+                      Sao lưu ra tệp…
+                    </button>
+                    <button
+                      disabled={backupState?.busy}
+                      onClick={() => backupInput.current?.click()}
+                      className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-medium transition-colors disabled:opacity-50"
+                    >
+                      Khôi phục từ tệp…
+                    </button>
+                    <input
+                      ref={backupInput}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        if (!window.confirm('Khôi phục sẽ gộp dữ liệu trong tệp vào thư viện hiện tại (số sao, yêu thích, thẻ đã sửa sẽ được ghi đè theo tệp) và ghi đè cài đặt. Tiếp tục?')) return;
+                        setBackupState({ busy: true, kind: 'ok', text: 'Đang khôi phục…' });
+                        try {
+                          const { importLibraryBackup } = await import('../../services/backupIo');
+                          const r = await importLibraryBackup(file);
+                          setBackupState({
+                            busy: false,
+                            kind: 'ok',
+                            text: `Đã khôi phục ${r.matchedTracks} bài (${r.unmatchedTracks} bài không còn trong thư viện), thêm ${r.playlistsAdded} playlist, gộp ${r.playlistsMerged} playlist, ${r.smartPlaylists} smart playlist, ${r.settingsRestored} nhóm cài đặt. Tải lại ứng dụng để áp dụng cài đặt.`,
+                          });
+                        } catch (error) {
+                          setBackupState({ busy: false, kind: 'error', text: error instanceof Error ? error.message : 'Khôi phục thất bại.' });
+                        }
+                      }}
+                    />
+                    {backupState && (
+                      <span className={`text-[11px] ${backupState.kind === 'error' ? 'text-rose-400' : 'text-zinc-400'}`} role="status">{backupState.text}</span>
+                    )}
+                  </div>
+                </div>
 
                 <div>
                   <button

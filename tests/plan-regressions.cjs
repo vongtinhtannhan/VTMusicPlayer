@@ -96,6 +96,8 @@ function playerFixture() {
     reportMediaError() {},
   };
   const { usePlayerStore } = load('stores/usePlayerStore.ts', {
+    '../services/autoplay': { pickRelatedTrack: () => null },
+    './usePrefsStore': { usePrefsStore: { getState: () => ({ gapless: false, autoplayRelated: false }) } },
     '../services/audioEngine': { audioEngine: engine },
     '../services/mediaSessionService': { MediaSessionService: noops },
     '../services/colorExtractor': {},
@@ -793,6 +795,7 @@ test('B03: failed library transaction rejects, preserves old disk data, and can 
   let disk = { tracks: [track], playlists: [] };
   let fail = true;
   const { useLibraryStore, flushLibrary } = load('stores/useLibraryStore.ts', {
+    '../services/backup': { applyBackup() {} }, '../services/smartRules': { isCustomSmartId: () => false },
     '../services/libraryRecords': {
       loadLibraryRecords: async () => structuredClone(disk),
       writeLibraryRecords: async (_, next) => {
@@ -836,6 +839,7 @@ test('A02: albums group by name across artists, and album actions use that group
   assert.equal(albums[1].artist, track.artist);
 
   const { useLibraryStore } = load('stores/useLibraryStore.ts', {
+    '../services/backup': { applyBackup() {} }, '../services/smartRules': { isCustomSmartId: () => false },
     '../services/libraryRecords': {}, '../services/metadataService': {}, '../services/audioStorage': {},
     './useQueueStore': {}, './usePlayerStore': {}, './usePodcastStore': {}, './useStatsStore': {},
     './usePrefsStore': load('stores/usePrefsStore.ts', {}),
@@ -2534,6 +2538,7 @@ test('D10-R04: removing the unknown artist removes every track shown in that gro
     { ...track, id: 'other', artist: 'Khác' },
   ];
   const { useLibraryStore } = load('stores/useLibraryStore.ts', {
+    '../services/backup': { applyBackup() {} }, '../services/smartRules': { isCustomSmartId: () => false },
     '../services/libraryRecords': {}, '../services/metadataService': {}, '../services/audioStorage': {},
     './useQueueStore': { useQueueStore: { getState: () => ({ currentTrack: null, queue: [], removeTracksById: () => ({ wasCurrent: false }) }) } },
     './usePlayerStore': { usePlayerStore: { getState: () => ({ isPlaying: false }) } },
