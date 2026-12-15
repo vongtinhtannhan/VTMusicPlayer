@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#09090b">
+  <title>VT Music Player • Web Remote</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: #09090b; color: #f4f4f5; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 24px 16px; user-select: none; }
+    .header { width: 100%; max-width: 400px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #fb7185; }
+    .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981; margin-right: 6px; box-shadow: 0 0 8px #10b981; transition: background .2s, box-shadow .2s; }
+    .offline .status-dot { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+    .cover-container { width: min(260px, 62vw); aspect-ratio: 1; border-radius: 24px; overflow: hidden; background: #18181b; box-shadow: 0 20px 40px rgba(0,0,0,0.8), 0 0 30px rgba(244,63,94,0.2); position: relative; margin: 20px 0; border: 1px solid rgba(255,255,255,0.1); }
+    .cover-img { width: 100%; height: 100%; object-fit: cover; }
+    .track-info { width: 100%; max-width: 340px; text-align: center; margin-bottom: 16px; }
+    .track-title { font-size: 18px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+    .track-artist { font-size: 13px; font-weight: 500; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .progress-bar-container { width: 100%; max-width: 340px; margin-bottom: 20px; }
+    .slider { width: 100%; height: 6px; border-radius: 3px; accent-color: #f43f5e; cursor: pointer; outline: none; background: #27272a; }
+    .time-labels { display: flex; justify-content: space-between; font-size: 11px; font-family: monospace; color: #71717a; margin-top: 6px; }
+    .controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 22px; }
+    .btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.1s, background 0.2s; outline: none; }
+    .btn:active { transform: scale(0.92); }
+    .btn:focus-visible { box-shadow: 0 0 0 3px rgba(244,63,94,.6); }
+    .btn-side { width: 52px; height: 52px; }
+    .btn-small { width: 44px; height: 44px; font-size: 11px; font-weight: 700; font-family: monospace; }
+    .btn-main { width: 68px; height: 68px; background: linear-gradient(135deg, #f43f5e, #6366f1); box-shadow: 0 10px 25px rgba(244,63,94,0.4); border: none; }
+    .btn svg { width: 24px; height: 24px; fill: currentColor; }
+    .btn-main svg { width: 28px; height: 28px; }
+    .volume-container { width: 100%; max-width: 340px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: #a1a1aa; }
+    .volume-container button { background: none; border: 0; color: inherit; font-size: 16px; cursor: pointer; padding: 4px; }
+    .footer { font-size: 10px; color: #52525b; text-align: center; margin-top: 16px; }
+    .pair-panel { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #09090bf5; }
+    .pair-panel[hidden] { display: none; }
+    .pair-panel h1 { font-size: 21px; margin-bottom: 8px; }
+    .pair-panel p { max-width: 320px; color: #a1a1aa; font-size: 13px; line-height: 1.5; text-align: center; margin-bottom: 18px; }
+    .pair-panel input { width: 190px; padding: 12px; color: white; background: #18181b; border: 1px solid #3f3f46; border-radius: 10px; font: 700 20px monospace; letter-spacing: 5px; text-align: center; }
+    .pair-panel button { margin-top: 12px; padding: 12px 20px; color: white; background: #e11d48; border: 0; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .pair-error { min-height: 20px; margin-top: 8px; color: #fb7185; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <section id="pairPanel" class="pair-panel" hidden>
+    <h1 id="pairTitle">Ghép đôi Web Remote</h1>
+    <p id="pairHint">Quét lại mã QR trong VT Music Player trên máy tính, hoặc nhập mã ghép đôi 8 chữ số đang hiển thị.</p>
+    <input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-label="Mã ghép đôi 8 chữ số">
+    <button id="pairButton" type="button">Kết nối thiết bị</button>
+    <div id="pairError" class="pair-error" role="status"></div>
+  </section>
+
+  <div id="header" class="header">
+    <div><span class="status-dot"></span><span id="statusText">ĐANG KẾT NỐI…</span></div>
+    <div>VT REMOTE</div>
+  </div>
+
+  <div class="cover-container">
+    <img id="coverImg" class="cover-img" src="" alt="Album Art" style="display:none;">
+    <div id="coverPlaceholder" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#52525b;font-size:40px;">🎵</div>
+  </div>
+
+  <div class="track-info">
+    <div id="trackTitle" class="track-title">Đang kết nối...</div>
+    <div id="trackArtist" class="track-artist">Vui lòng chờ...</div>
+  </div>
+
+  <div class="progress-bar-container">
+    <input type="range" id="seekSlider" class="slider" min="0" max="100" value="0" aria-label="Vị trí phát">
+    <div class="time-labels">
+      <span id="currentTime">00:00</span>
+      <span id="duration">00:00</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-small" onclick="skip(-10)" title="Lùi 10 giây" aria-label="Lùi 10 giây">-10</button>
+    <button class="btn btn-side" onclick="sendCommand('prev')" title="Bài trước" aria-label="Bài trước">
+      <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" stroke-width="2"></line></svg>
+    </button>
+    <button id="playBtn" class="btn btn-main" onclick="sendCommand('play-pause')" title="Phát/Dừng" aria-label="Phát hoặc dừng">
+      <svg id="playIcon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+      <svg id="pauseIcon" viewBox="0 0 24 24" style="display:none;"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+    </button>
+    <button class="btn btn-side" onclick="sendCommand('next')" title="Bài tiếp" aria-label="Bài tiếp">
+      <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2"></line></svg>
+    </button>
+    <button class="btn btn-small" onclick="skip(10)" title="Tới 10 giây" aria-label="Tới 10 giây">+10</button>
+  </div>
+
+  <div class="volume-container">
+    <button type="button" id="muteBtn" aria-label="Tắt hoặc bật tiếng">🔈</button>
+    <input type="range" id="volumeSlider" class="slider" min="0" max="100" value="80" aria-label="Âm lượng">
+    <span>🔊</span>
+  </div>
+
+  <div class="footer">VT Music Player Pro • Wi-Fi Mobile Remote Control</div>
+
+  <script>
+    const TOKEN_KEY = 'vt-remote-token';
+    const $ = (id) => document.getElementById(id);
+    const seekSlider = $('seekSlider');
+    const volumeSlider = $('volumeSlider');
+    let isUserSeeking = false;
+    let isUserAdjustingVolume = false;
+    let lastState = { currentTime: 0, duration: 0, volume: 0.8, isPlaying: false };
+    let volumeBeforeMute = 0.8;
+    let evtSource = null;
+    let retryTimer = null;
+
+    const getToken = () => localStorage.getItem(TOKEN_KEY);
+
+    function formatTime(s) {
+      if (!s || isNaN(s)) return '00:00';
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      return (m < 10 ? '0' : '') + m + ':' + (sec < 10 ? '0' : '') + sec;
+    }
+
+    function setOnline(online) {
+      $('header').classList.toggle('offline', !online);
+      $('statusText').textContent = online ? 'ĐÃ KẾT NỐI PC' : 'MẤT KẾT NỐI, ĐANG THỬ LẠI…';
+    }
+
+    function showPairPanel(message, title) {
+      clearTimeout(retryTimer);
+      if (evtSource) evtSource.close();
+      localStorage.removeItem(TOKEN_KEY);
+      $('pairTitle').textContent = title || 'Ghép đôi Web Remote';
+      $('pairPanel').hidden = false;
+      $('pairError').textContent = message || '';
+    }
+
+    function storeToken(token) {
+      localStorage.setItem(TOKEN_KEY, token);
+      $('pairPanel').hidden = true;
+      $('pairError').textContent = '';
+      connectEvents();
+    }
+
+    async function pair(payload) {
+      const response = await fetch('/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Không thể ghép đôi thiết bị.');
+      storeToken(result.token);
+    }
+
+    async function pairWithCode() {
+      $('pairError').textContent = '';
+      try {
+        await pair({ code: $('pairCode').value.trim() });
+      } catch (err) {
+        $('pairError').textContent = err.message;
+      }
+    }
+
+    async function api(cmd, params) {
+      try {
+        const response = await fetch('/api/' + cmd + (params ? '?' + params : ''), {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + getToken() }
+        });
+        if (response.status === 401) showPairPanel('Thiết bị đã bị ngắt kết nối. Hãy quét lại mã QR.');
+        return response;
+      } catch {
+        setOnline(false);
+        return null;
+      }
+    }
+
+    function sendCommand(cmd, params) { api(cmd, params); }
+
+    function skip(seconds) {
+      const max = lastState.duration > 0 ? lastState.duration : Infinity;
+      const target = Math.min(max, Math.max(0, (lastState.currentTime || 0) + seconds));
+      sendCommand('seek', 'sec=' + Math.floor(target));
+    }
+
+    seekSlider.addEventListener('pointerdown', () => { isUserSeeking = true; });
+    seekSlider.addEventListener('change', (e) => {
+      sendCommand('seek', 'sec=' + e.target.value);
+      isUserSeeking = false;
+    });
+
+    volumeSlider.addEventListener('pointerdown', () => { isUserAdjustingVolume = true; });
+    volumeSlider.addEventListener('pointerup', () => { isUserAdjustingVolume = false; });
+    volumeSlider.addEventListener('input', (e) => sendCommand('volume', 'val=' + (e.target.value / 100)));
+    $('muteBtn').addEventListener('click', () => {
+      if (lastState.volume > 0) {
+        volumeBeforeMute = lastState.volume;
+        sendCommand('volume', 'val=0');
+      } else {
+        sendCommand('volume', 'val=' + (volumeBeforeMute || 0.8));
+      }
+    });
+
+    function render(d) {
+      lastState = d;
+      $('trackTitle').textContent = d.title || 'Chưa phát bài nào';
+      $('trackArtist').textContent = d.artist || 'VT Music Player';
+
+      if (d.coverUrl) {
+        $('coverImg').src = d.coverUrl;
+        $('coverImg').style.display = 'block';
+        $('coverPlaceholder').style.display = 'none';
+      } else {
+        $('coverImg').style.display = 'none';
+        $('coverPlaceholder').style.display = 'flex';
+      }
+
+      $('playIcon').style.display = d.isPlaying ? 'none' : 'block';
+      $('pauseIcon').style.display = d.isPlaying ? 'block' : 'none';
+      $('currentTime').textContent = formatTime(d.currentTime);
+      $('duration').textContent = formatTime(d.duration);
+
+      if (!isUserSeeking && d.duration > 0) {
+        seekSlider.max = Math.floor(d.duration);
+        seekSlider.value = Math.floor(d.currentTime);
+      }
+      if (!isUserAdjustingVolume) {
+        volumeSlider.value = Math.round((d.volume ?? 0.8) * 100);
+        $('muteBtn').textContent = d.volume > 0 ? '🔈' : '🔇';
+      }
+    }
+
+    // A dropped stream is retried; only a rejected token sends the user back to pairing.
+    async function recover() {
+      clearTimeout(retryTimer);
+      const response = await api('ping');
+      if (response && response.ok) {
+        connectEvents();
+      } else if (!$('pairPanel').hidden) {
+        return;
+      } else {
+        setOnline(false);
+        retryTimer = setTimeout(recover, 2500);
+      }
+    }
+
+    // The token stays in the Authorization header; the stream URL only carries a one-time ticket.
+    async function connectEvents() {
+      const token = getToken();
+      if (!token) return showPairPanel('');
+      if (evtSource) evtSource.close();
+      evtSource = null;
+      clearTimeout(retryTimer);
+      const response = await api('events-ticket');
+      const result = response && response.ok ? await response.json().catch(() => ({})) : {};
+      if (!result.ticket) {
+        if (response && response.status === 401) return;
+        setOnline(false);
+        retryTimer = setTimeout(recover, 2500);
+        return;
+      }
+      // Another call may have connected while this one waited for its ticket.
+      if (evtSource) evtSource.close();
+      evtSource = new EventSource('/events?ticket=' + encodeURIComponent(result.ticket));
+      evtSource.onopen = () => setOnline(true);
+      evtSource.onerror = () => {
+        setOnline(false);
+        evtSource.close();
+        retryTimer = setTimeout(recover, 1500);
+      };
+      evtSource.onmessage = (e) => {
+        setOnline(true);
+        try { render(JSON.parse(e.data)); } catch (err) {}
+      };
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && getToken() && (!evtSource || evtSource.readyState === 2)) recover();
+    });
+
+    $('pairButton').addEventListener('click', pairWithCode);
+    $('pairCode').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') pairWithCode();
+    });
+
+    // Opening the QR link pairs straight away; the secret is removed from the address bar.
+    (async function start() {
+      const secret = new URLSearchParams(location.search).get('pair');
+      if (secret) {
+        history.replaceState(null, '', location.pathname);
+        try {
+          await pair({ secret });
+          return;
+        } catch (err) {
+          if (!getToken()) return showPairPanel(err.message, 'Mã QR không còn hiệu lực');
+        }
+      }
+      if (getToken()) {
+        $('pairPanel').hidden = true;
+        connectEvents();
+      } else {
+        showPairPanel('');
+      }
+    })();
+  </script>
+</body>
+</html>

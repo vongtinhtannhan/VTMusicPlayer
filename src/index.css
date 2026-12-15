@@ -1,0 +1,578 @@
+@import "tailwindcss";
+
+@layer base {
+  * {
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* Custom modern thin scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Glassmorphism helpers */
+.glass-panel {
+  background: rgba(18, 18, 22, 0.7);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.glass-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Range input styling for sleek slider */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  margin-top: -4px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.group:hover input[type="range"]::-webkit-slider-thumb,
+input[type="range"]:focus::-webkit-slider-thumb,
+input[type="range"]:active::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.playerbar-container {
+  container-name: playerbar;
+  container-type: inline-size;
+}
+
+.playerbar-left {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 25%;
+}
+
+.playerbar-center {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  flex: 1 1 50%;
+}
+
+.playerbar-right {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+@container playerbar (max-width: 860px) {
+  .playerbar-optional {
+    display: none !important;
+  }
+
+  .playerbar-left {
+    flex-basis: 31%;
+    gap: 0.5rem;
+  }
+
+  .playerbar-center {
+    flex-basis: 0;
+    padding-inline: 0.5rem;
+  }
+
+  .playerbar-transport {
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .playerbar-right {
+    gap: 0.5rem;
+  }
+
+  .playerbar-technical {
+    display: none;
+  }
+}
+
+.songs-table {
+  container-name: songs;
+  container-type: inline-size;
+}
+
+@container songs (max-width: 900px) {
+  .songs-row {
+    grid-template-columns: 36px minmax(0, 1fr) 72px 112px !important;
+    gap: 0.5rem !important;
+  }
+
+  .songs-album,
+  .songs-quality {
+    display: none !important;
+  }
+}
+
+@container songs (max-width: 560px) {
+  .songs-row {
+    grid-template-columns: 28px minmax(0, 1fr) 96px !important;
+  }
+
+  .songs-duration {
+    display: none !important;
+  }
+}
+
+/* Now Playing record: about 33 rpm feels frantic on screen, so it turns once every 3.6 s. */
+@keyframes vt-record-spin {
+  to { transform: rotate(360deg); }
+}
+.vt-record-spin {
+  animation: vt-record-spin 3.6s linear infinite;
+}
+/* Now Playing seek wave: scrolls one wavelength (WAVELENGTH in WaveProgress.tsx) per loop. */
+@keyframes vt-wave-scroll {
+  to { transform: translateX(24px); }
+}
+.vt-wave-scroll {
+  animation: vt-wave-scroll 1.2s linear infinite;
+}
+@keyframes vt-spark-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.75; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+.vt-spark-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vt-spark-pulse 1.6s ease-in-out infinite;
+}
+@keyframes vt-stylus-led {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.vt-stylus-led {
+  animation: vt-stylus-led 1.4s ease-in-out infinite;
+}
+/* Mini player: the three level bars next to the artist while playing. */
+@keyframes vt-mini-bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+.vt-mini-bar {
+  transform-origin: bottom;
+  animation: vt-mini-bar 0.9s ease-in-out infinite;
+}
+.vt-mini-record-spin {
+  animation: vt-record-spin 5s linear infinite;
+}
+/* ───────── Entrance utilities ─────────
+   The code uses `animate-in fade-in zoom-in-95 slide-in-from-*` (tailwindcss-animate names), but that
+   plugin is not installed, so these classes were silently doing nothing. Re-implemented here. */
+@keyframes vt-in {
+  from {
+    opacity: var(--vt-from-opacity, 1);
+    transform: translate3d(var(--vt-from-x, 0), var(--vt-from-y, 0), 0) scale(var(--vt-from-scale, 1));
+  }
+}
+.animate-in {
+  animation: vt-in var(--vt-dur, 0.35s) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.fade-in { --vt-from-opacity: 0; }
+.zoom-in-95 { --vt-from-scale: 0.95; }
+.slide-in-from-right { --vt-from-x: 100%; }
+.slide-in-from-top-2 { --vt-from-y: -0.5rem; }
+.duration-200.animate-in { --vt-dur: 0.25s; }
+.duration-300.animate-in { --vt-dur: 0.4s; }
+.duration-500.animate-in { --vt-dur: 0.7s; }
+
+/* ───────── Cinematic layer ───────── */
+:root {
+  --vt-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Slow breathing of the album-colour aurora behind the app. */
+@keyframes vt-aurora-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-2%, 1.5%, 0) scale(1.06); }
+}
+.vt-aurora {
+  animation: vt-aurora-drift 22s ease-in-out infinite;
+  will-change: transform;
+}
+/* Nothing playing, or a full-screen view covers the app: stop animating what cannot be seen. */
+[data-idle='true'] .vt-aurora { animation-play-state: paused; }
+
+/* Soft vignette + film grain over the whole window (non-interactive). */
+.vt-vignette {
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+}
+.vt-grain {
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Page change: content rises out of a slight blur, like a rack focus. */
+@keyframes vt-view-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.992); }
+  to { opacity: 1; transform: none; }
+}
+.vt-view-in {
+  animation: vt-view-in 0.55s var(--vt-ease) both;
+}
+
+/* Sidebar active item: a light sweep passes once when it becomes active. */
+@keyframes vt-sweep {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(220%); }
+}
+.vt-nav-active {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 24px -6px var(--dynamic-accent, rgba(244, 63, 94, 0.55)), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.vt-nav-active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  animation: vt-sweep 0.9s var(--vt-ease) 0.05s 1 both;
+}
+
+/* Cards and buttons: lift on hover, press on click. */
+.glass-card {
+  transition: background-color 0.3s ease, border-color 0.3s ease, transform 0.4s var(--vt-ease), box-shadow 0.4s var(--vt-ease);
+}
+.glass-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+main button:not(:disabled),
+footer button:not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+  transition-duration: 0.2s;
+  transition-timing-function: var(--vt-ease);
+}
+main button:not(:disabled):active,
+footer button:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+/* Play button breathes while a track is playing. */
+@keyframes vt-glow-pulse {
+  0%, 100% { box-shadow: 0 0 18px -2px var(--dynamic-accent, rgba(244, 63, 94, 0.6)); }
+  50% { box-shadow: 0 0 34px 2px var(--dynamic-accent, rgba(244, 63, 94, 0.6)); }
+}
+.vt-playing-glow {
+  animation: vt-glow-pulse 2.8s ease-in-out infinite;
+}
+
+/* Player bar: thin accent light along its top edge. */
+footer.playerbar-container::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--dynamic-accent, rgba(244, 63, 94, 0.7)), transparent);
+  opacity: 0.55;
+}
+
+/* Modal panels: the inner card eases in after the backdrop. */
+[role='dialog'][aria-modal='true'].items-center > div {
+  animation: vt-panel-in 0.45s var(--vt-ease) 0.05s both;
+}
+@keyframes vt-panel-in {
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.97); }
+}
+
+/* ───────── Cinematic backdrop (Now Playing + Ambient Visualizer) ───────── */
+/* Registered so the accent colour cross-fades between tracks instead of snapping. */
+@property --vt-c {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e11d48;
+}
+.vt-color-follow { transition: --vt-c 1.4s ease; }
+
+.vt-cine {
+  transition: --vt-c 1.4s ease;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #09090b;
+}
+.vt-cine * { pointer-events: none; }
+.vt-cine[data-paused='true'] * { animation-play-state: paused; }
+
+.vt-cine-cover {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  /* A 96 px thumbnail scaled up is already soft, so a small blur radius is enough (the GPU cost grows with it). */
+  filter: blur(14px) saturate(1.6) brightness(0.9);
+  opacity: 0.4;
+  animation: vt-cine-fade 1.6s ease both, vt-kenburns 46s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes vt-cine-fade { from { opacity: 0; } }
+@keyframes vt-kenburns {
+  from { transform: scale(1.08) translate3d(-3%, -2%, 0) rotate(0deg); }
+  to { transform: scale(1.32) translate3d(3%, 3%, 0) rotate(5deg); }
+}
+
+.vt-cine-orb {
+  position: absolute;
+  border-radius: 9999px;
+  /* The gradient fades to transparent by itself: no filter or blend mode, so the layer is only moved. */
+  background: radial-gradient(circle at 50% 50%, var(--vt-c) 0%, transparent 68%);
+  opacity: 0.38;
+  will-change: transform;
+}
+.vt-cine-orb-a { width: 62vmax; height: 62vmax; left: -18vmax; top: -22vmax; animation: vt-orb-a 28s ease-in-out infinite alternate; }
+.vt-cine-orb-b {
+  width: 54vmax; height: 54vmax; right: -16vmax; bottom: -22vmax;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--vt-c) 55%, #6366f1) 0%, transparent 68%);
+  animation: vt-orb-b 34s ease-in-out infinite alternate;
+}
+.vt-cine-orb-c {
+  width: 38vmax; height: 38vmax; left: 38%; top: 30%;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--vt-c) 60%, #f59e0b) 0%, transparent 66%);
+  opacity: 0.22;
+  animation: vt-orb-c 41s ease-in-out infinite alternate;
+}
+@keyframes vt-orb-a { to { transform: translate3d(22vmax, 16vmax, 0) scale(1.18); } }
+@keyframes vt-orb-b { to { transform: translate3d(-24vmax, -14vmax, 0) scale(0.88); } }
+@keyframes vt-orb-c { to { transform: translate3d(-18vmax, 12vmax, 0) scale(1.35); } }
+
+/* In the visualizer the orbs swell and brighten with the kick drum. */
+.vt-cine[data-reactive='true'] .vt-cine-orb {
+  opacity: calc(0.28 + var(--vt-beat, 0) * 0.5);
+  scale: calc(1 + var(--vt-beat, 0) * 0.18);
+}
+.vt-cine[data-reactive='true'] .vt-cine-beam {
+  opacity: calc(0.1 + var(--vt-beat, 0) * 0.3);
+}
+
+/* A fan of soft light rays slowly sweeping from above, like a projector beam. */
+.vt-cine-beam {
+  position: absolute;
+  left: 50%;
+  top: -30vmax;
+  width: 120vmax;
+  height: 120vmax;
+  margin-left: -60vmax;
+  opacity: 0.12;
+  background: conic-gradient(from 0deg at 50% 50%,
+    transparent 0deg, var(--vt-c) 5deg, transparent 14deg,
+    transparent 70deg, var(--vt-c) 78deg, transparent 90deg,
+    transparent 150deg, var(--vt-c) 158deg, transparent 170deg,
+    transparent 230deg, var(--vt-c) 240deg, transparent 252deg,
+    transparent 360deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 62%);
+  mask-image: radial-gradient(circle, #000 0%, transparent 62%);
+  animation: vt-beam-spin 70s linear infinite;
+  will-change: transform;
+}
+@keyframes vt-beam-spin { to { transform: rotate(360deg); } }
+
+/* Darkens the edges and the very top and bottom so text and controls stay readable. */
+.vt-cine-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 110% 85% at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.62) 100%),
+    linear-gradient(to bottom, rgba(9, 9, 11, 0.45), rgba(9, 9, 11, 0.1) 30%, rgba(9, 9, 11, 0.55));
+}
+
+/* Letterbox bars slide in once, like a film opening. */
+.vt-cine-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 5.5vh;
+  background: #000;
+  z-index: 2;
+}
+.vt-cine-bar-top { top: 0; animation: vt-bar-top 1.4s var(--vt-ease) both; }
+.vt-cine-bar-bottom { bottom: 0; animation: vt-bar-bottom 1.4s var(--vt-ease) both; }
+@keyframes vt-bar-top { from { transform: translateY(-100%); } }
+@keyframes vt-bar-bottom { from { transform: translateY(100%); } }
+
+/* Album art on Now Playing: gentle float + glow in the track colour while playing. */
+@keyframes vt-cover-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
+}
+.vt-cover-float { animation: vt-cover-float 7s ease-in-out infinite; }
+.vt-cover-float[data-paused='true'] { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-cine-cover, .vt-cine-orb, .vt-cine-beam, .vt-cine-bar, .vt-cover-float { animation: none !important; }
+  .vt-cine[data-reactive='true'] .vt-cine-orb { scale: 1; }
+}
+
+/* ───────── Full-screen lyrics ───────── */
+/* Depth of field: lines blur with their distance from the sung line (set --vt-blur inline). */
+.vt-lyric-line {
+  filter: blur(var(--vt-blur, 0px));
+  transition: filter 0.6s var(--vt-ease), opacity 0.6s var(--vt-ease), transform 0.6s var(--vt-ease);
+  transform-origin: center;
+}
+.vt-lyric-line:hover { filter: none; }
+
+/* The sung line pops in once, then glows in the track colour. */
+@keyframes vt-lyric-pop {
+  from { transform: scale(0.94); opacity: 0.4; filter: blur(3px) brightness(0.8); }
+}
+@keyframes vt-lyric-breathe {
+  0%, 100% { filter: drop-shadow(0 0 14px color-mix(in srgb, var(--vt-c, #f59e0b) 45%, transparent)); }
+  50% { filter: drop-shadow(0 0 30px color-mix(in srgb, var(--vt-c, #f59e0b) 75%, transparent)); }
+}
+.vt-lyric-active {
+  animation: vt-lyric-pop 0.7s var(--vt-ease) both, vt-lyric-breathe 3.6s ease-in-out 0.7s infinite;
+}
+.vt-lyric-active:hover { filter: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-lyric-active { animation: none !important; filter: drop-shadow(0 0 18px color-mix(in srgb, var(--vt-c, #f59e0b) 55%, transparent)); }
+  .vt-lyric-line { transition: none; }
+}
+
+/* Speed popover: the track fills up to the thumb and the thumb is always visible. */
+.vt-speed-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #f43f5e, #818cf8) 0 / var(--vt-fill, 50%) 100% no-repeat, rgba(255, 255, 255, 0.14);
+}
+.vt-speed-range::-webkit-slider-thumb {
+  opacity: 1;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.25), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.vt-speed-range::-moz-range-track { height: 6px; border-radius: 9999px; background: rgba(255, 255, 255, 0.14); }
+.vt-speed-range::-moz-range-progress { height: 6px; border-radius: 9999px; background: #f43f5e; }
+.vt-speed-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
+@keyframes vt-speed-pop {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+}
+.vt-speed-pop {
+  transform-origin: bottom right;
+  animation: vt-speed-pop 0.25s var(--vt-ease) both;
+}
+@media (prefers-reduced-motion: reduce) { .vt-speed-pop { animation: none; } }
+
+/* Keyboard focus is always visible. */
+:focus-visible {
+  outline: 2px solid rgba(251, 113, 133, 0.75);
+  outline-offset: 2px;
+}
+input[type='range']:focus-visible {
+  outline-offset: 4px;
+  border-radius: 9999px;
+}
+
+/* Range thumb grows smoothly. */
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-mini-bar, .vt-mini-record-spin { animation: none; }
+  .vt-record-spin { animation: none; }
+  .vt-wave-scroll, .vt-spark-pulse, .vt-stylus-led { animation: none; }
+  .vt-aurora, .vt-view-in, .vt-playing-glow, .vt-nav-active::after,
+  .animate-in, [role='dialog'][aria-modal='true'].items-center > div { animation: none !important; }
+  .glass-card:hover { transform: none; }
+}
+
+/* ───────── Effects level (Settings → Hiệu ứng nền; <html data-fx="full|light|off">) ─────────
+   Kept last so these overrides win over the rules above. "full" is the default and needs no rules. */
+
+/* Light: backdrops stay, but still: no ambient motion, no per-line blur, lighter glass. */
+html[data-fx='light'] .vt-aurora,
+html[data-fx='light'] .vt-cine-cover,
+html[data-fx='light'] .vt-cine-orb,
+html[data-fx='light'] .vt-cine-bar,
+html[data-fx='light'] .vt-cover-float,
+html[data-fx='light'] .vt-playing-glow,
+html[data-fx='light'] .vt-nav-active::after { animation: none !important; }
+html[data-fx='light'] .vt-cine-beam,
+html[data-fx='light'] .vt-cine-orb-b,
+html[data-fx='light'] .vt-cine-orb-c,
+html[data-fx='light'] .vt-grain { display: none; }
+html[data-fx='light'] .vt-lyric-line { filter: none; }
+html[data-fx='light'] .vt-lyric-active {
+  animation: vt-lyric-pop 0.4s var(--vt-ease) both;
+  filter: drop-shadow(0 0 16px color-mix(in srgb, var(--vt-c, #f59e0b) 50%, transparent));
+}
+html[data-fx='light'] [class*='backdrop-blur'] { backdrop-filter: blur(8px) !important; -webkit-backdrop-filter: blur(8px) !important; }
+
+/* Off: plain interface. One static colour wash stays so the track colour is still visible. */
+html[data-fx='off'] .vt-cine-cover,
+html[data-fx='off'] .vt-cine-orb-b,
+html[data-fx='off'] .vt-cine-orb-c,
+html[data-fx='off'] .vt-cine-beam,
+html[data-fx='off'] .vt-cine-bar,
+html[data-fx='off'] .vt-grain,
+html[data-fx='off'] .vt-vignette { display: none; }
+html[data-fx='off'] .vt-aurora,
+html[data-fx='off'] .vt-cine-orb,
+html[data-fx='off'] .vt-cover-float,
+html[data-fx='off'] .vt-playing-glow,
+html[data-fx='off'] .vt-nav-active::after,
+html[data-fx='off'] .vt-view-in,
+html[data-fx='off'] .vt-speed-pop,
+html[data-fx='off'] .animate-in,
+html[data-fx='off'] [role='dialog'][aria-modal='true'].items-center > div { animation: none !important; }
+html[data-fx='off'] .vt-lyric-line { filter: none; transition: none; }
+html[data-fx='off'] .vt-lyric-active {
+  animation: none !important;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--vt-c, #f59e0b) 45%, transparent));
+}
+html[data-fx='off'] .vt-nav-active { box-shadow: none; }
+html[data-fx='off'] .glass-card:hover { transform: none; box-shadow: none; }
+html[data-fx='off'] [class*='backdrop-blur'],
+html[data-fx='off'] .glass-panel,
+html[data-fx='off'] .glass-card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
