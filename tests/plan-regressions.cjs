@@ -336,6 +336,77 @@ test('D10-P04: changing tracks aborts the old lyric translation and does not ove
   assert.equal(store.getState().lyricsData.parsedLines[0].text, 'Other');
 });
 
+// Fake translator that behaves like the real one: leading/trailing blank lines are trimmed away.
+const fakeTranslator = (calls, lang = 'en') => async (url, init) => {
+  calls?.push({ url, init });
+  const q = new URLSearchParams(init.body ?? url.split('?')[1]).get('q');
+  const out = q.trim().split('\n').map((line) => (/^[\x00-\x7f]*$/.test(line) && lang !== 'en' ? line : 'VI ' + line)).join('\n');
+  return { ok: true, json: async () => [[[out, q]], null, lang] };
+};
+
+test('D10-T01: intro and interlude markers do not shift translations to other lines', async () => {
+  const { TranslationService } = load('services/translationService.ts', {}, { fetch: fakeTranslator() });
+  const lines = ['♪', '', 'Hello', '♪', '   ', 'Good night'].map((text, time) => ({ time, text }));
+  const { translatedLines } = await TranslationService.translateLyrics(lines);
+  assert.deepEqual(Array.from(translatedLines, (l) => l.translation), [undefined, undefined, 'VI Hello', undefined, undefined, 'VI Good night']);
+});
+
+test('D10-T02: lyrics are sent in the request body so long songs do not exceed the URL limit', async () => {
+  const calls = [];
+  const { TranslationService } = load('services/translationService.ts', {}, { fetch: fakeTranslator(calls) });
+  await TranslationService.translateLyrics(Array.from({ length: 200 }, (_, time) => ({ time, text: '君の名前を呼んだ夜が明けるまで ' + time })));
+  for (const { url, init } of calls) {
+    assert.equal(init.method, 'POST');
+    assert.ok(url.length < 200);
+  }
+});
+
+test('D10-T05: a line the translator leaves unchanged is not shown twice', async () => {
+  const { TranslationService } = load('services/translationService.ts', {}, { fetch: fakeTranslator(undefined, 'ja') });
+  const { translatedLines } = await TranslationService.translateLyrics([{ time: 1, text: '君の名前' }, { time: 2, text: 'I love you' }]);
+  assert.deepEqual(Array.from(translatedLines, (l) => l.translation), ['VI 君の名前', undefined]);
+});
+
+test('D10-T03: a failed translation is flagged and leaves no fake language, then clears on a successful retry', async () => {
+  let fail = true;
+  const store = lyricsFixture({
+    db: storage([['vt_music_lyrics_translation_enabled', true]]),
+    translate: async (lines) => fail
+      ? { translatedLines: lines, detectedLang: 'unknown', targetLang: 'vi', failed: true }
+      : { translatedLines: lines.map((line) => ({ ...line, translation: 'dịch' })), detectedLang: 'en', targetLang: 'vi' },
+  });
+  await store.getState().fetchLyricsForTrack({ ...track, localLrcText: '[00:01.00]Hello' });
+  assert.equal(store.getState().translationFailed, true);
+  assert.equal(store.getState().isTranslating, false);
+  assert.equal(store.getState().lyricsData.detectedLang, undefined);
+  fail = false;
+  await store.getState().setTranslationEnabled(false);
+  assert.equal(store.getState().translationFailed, false);
+  await store.getState().setTranslationEnabled(true);
+  assert.equal(store.getState().translationFailed, false);
+  assert.equal(store.getState().lyricsData.parsedLines[0].translation, 'dịch');
+});
+
+test('D10-K01: changing the lyric offset moves the highlighted line even while paused', async () => {
+  const store = lyricsFixture();
+  await store.getState().fetchLyricsForTrack({ ...track, localLrcText: '[00:10.00]One\n[00:12.00]Two' });
+  store.getState().updateActiveLine(11.8);
+  assert.equal(store.getState().activeLineIndex, 0);
+  store.getState().adjustLyricOffset(0.5);
+  assert.equal(store.getState().activeLineIndex, 1);
+  store.getState().setLyricOffset(-2);
+  assert.equal(store.getState().activeLineIndex, -1);
+});
+
+test('D10-K02: seeking to a lyric line lands where that line is highlighted with the offset applied', () => {
+  const { lineSeekTime } = load('services/lyrics/parsers.ts', {});
+  for (const offset of [-5, -0.3, 0, 0.1, 2.5]) {
+    const landed = lineSeekTime(12.34, offset) + offset;
+    assert.ok(landed >= 12.34 && landed < 12.35, `offset ${offset} landed at ${landed}`);
+  }
+  assert.equal(lineSeekTime(1, 5), 0);
+});
+
 test('D10-P05: a favorite edit reuses search/sort rows; title and genre edits invalidate only their own row', () => {
   const { createSearchIndex, matchesQuery, parseQuery } = load('utils/search.ts', {});
   const index = createSearchIndex((item) => [item.title, item.artist, item.album, item.genre]);
@@ -594,7 +665,8 @@ function lyricsFixture(options = {}) {
   const parsers = load('services/lyrics/parsers.ts', {});
   const { useLyricsStore } = load('stores/useLyricsStore.ts', {
     'idb-keyval': db,
-    '../services/lrclibService': { LRCLibService: { parseLRC: parsers.parseLrc } },
+    '../services/lrclibService': { LRCLibService: { parseLRC: parsers.parseLrc,
+      findActiveLineIndex: (lines, time) => lines.filter((line) => line.time <= time).length - 1 } },
     '../services/translationService': { TranslationService: { translateLyrics: options.translate ?? (async () => assert.fail('Unexpected translation')) } },
     '../services/lyrics/onlineLyrics': { findOnlineLyrics: options.find ?? (async () => null) },
     './useLibraryStore': { useLibraryStore: { getState: () => ({ attachLrcToTrack: async () => {} }) } },

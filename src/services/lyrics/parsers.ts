@@ -193,3 +193,9 @@ export function wordFill(word: LyricWord, time: number): number {
   if (time >= word.end) return 1;
   return (time - word.time) / Math.max(0.01, word.end - word.time);
 }
+
+/** Playback position at which a line starts, given the "Khớp lời" offset added to the playback time. */
+export function lineSeekTime(lineTime: number, offset: number): number {
+  // The extra millisecond keeps rounding from landing just before the line.
+  return Math.max(0, lineTime - offset + 0.001);
+}

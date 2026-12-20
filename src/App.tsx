@@ -79,6 +79,8 @@ const DesktopLyricFrameSync: React.FC = () => {
   const currentTrack = useQueueStore((s) => s.currentTrack);
   const lyricsData = useLyricsStore((s) => s.lyricsData);
   const activeLineIndex = useLyricsStore((s) => s.activeLineIndex);
+  const lyricOffset = useLyricsStore((s) => s.lyricOffset);
+  const isTranslationEnabled = useLyricsStore((s) => s.isTranslationEnabled);
 
   useEffect(() => {
     if (!window.electronAPI?.syncDesktopLyric) return;
@@ -86,18 +88,18 @@ const DesktopLyricFrameSync: React.FC = () => {
     const currentLine = activeLineIndex >= 0 && activeLineIndex < lines.length ? lines[activeLineIndex] : null;
     const nextLine = activeLineIndex + 1 < lines.length ? lines[activeLineIndex + 1] : null;
     // Follows word timing when the lyrics have it, else sweeps over the line.
-    const progress = currentLine ? lineProgress(currentLine, currentTime) : 0;
+    const progress = currentLine ? lineProgress(currentLine, currentTime + lyricOffset) : 0;
 
     window.electronAPI.syncDesktopLyric({
       trackTitle: currentTrack?.title || '',
       artist: currentTrack?.artist || '',
       currentLine: currentLine?.text || '',
       nextLine: nextLine?.text || '',
-      translation: currentLine?.translation || '',
+      translation: (isTranslationEnabled && currentLine?.translation) || '',
       progress,
       isPlaying,
     });
-  }, [currentTime, activeLineIndex, lyricsData, currentTrack, isPlaying]);
+  }, [currentTime, activeLineIndex, lyricsData, currentTrack, isPlaying, isTranslationEnabled, lyricOffset]);
 
   return null;
 };

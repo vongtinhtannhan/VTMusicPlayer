@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState, useCallback } from 'react';
 import {
   X,
   Sparkles,
@@ -22,7 +22,7 @@ import { LyricManagerModal } from '../modals/LyricManagerModal';
 import { useTrackCoverUrl } from '../../utils/trackMedia';
 import { LazyAudioSpecsModal } from '../modals/LazyAudioSpecsModal';
 import { formatTime, formatAudioSummary, getAudioQualityInfo } from '../../utils/format';
-import { lineProgress } from '../../services/lyrics/parsers';
+import { lineProgress, lineSeekTime } from '../../services/lyrics/parsers';
 import { KaraokeText } from '../ui/KaraokeText';
 import { CinematicBackdrop } from '../ui/CinematicBackdrop';
 import { accentPalette } from '../../utils/accent';
@@ -90,6 +90,7 @@ export const LyricsView: React.FC = () => {
   const lyricsData = useLyricsStore((s) => s.lyricsData);
   const isLoading = useLyricsStore((s) => s.isLoading);
   const isTranslating = useLyricsStore((s) => s.isTranslating);
+  const translationFailed = useLyricsStore((s) => s.translationFailed);
   const error = useLyricsStore((s) => s.error);
   const activeLineIndex = useLyricsStore((s) => s.activeLineIndex);
   const lyricOffset = useLyricsStore((s) => s.lyricOffset);
@@ -111,6 +112,8 @@ export const LyricsView: React.FC = () => {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const dominantColor = usePlayerStore((s) => s.dominantColor);
   const seek = usePlayerStore((s) => s.seek);
+  // Reads the offset on click, so memoised lyric rows need not re-render when it changes.
+  const seekToLine = useCallback((time: number) => seek(lineSeekTime(time, useLyricsStore.getState().lyricOffset)), [seek]);
   // A thumbnail is enough for a 48 px image and a heavily blurred backdrop.
   const coverUrl = useTrackCoverUrl(isLyricsOpen ? currentTrack : null, 144);
 
@@ -187,8 +190,9 @@ export const LyricsView: React.FC = () => {
     return lineProgress(line, currentTime + lyricOffset);
   };
 
-  const translationBadgeText =
-    lyricsData?.detectedLang === 'en'
+  const translationBadgeText = translationFailed
+    ? 'Không dịch được · tắt rồi bật để thử lại'
+    : lyricsData?.detectedLang === 'en'
       ? 'Dịch: Anh ➔ Việt'
       : lyricsData?.detectedLang
       ? `Dịch: ${lyricsData.detectedLang.toUpperCase()} ➔ Anh`
@@ -298,7 +302,7 @@ export const LyricsView: React.FC = () => {
             title="Bật/Tắt dịch lời bài hát (Anh ⇄ Việt)"
           >
             <Languages size={14} className={isTranslating ? 'animate-spin' : ''} />
-            <span>{isTranslationEnabled ? 'Đang Dịch' : 'Dịch Lời'}</span>
+            <span>{isTranslating ? 'Đang Dịch…' : isTranslationEnabled ? 'Dịch: Bật' : 'Dịch Lời'}</span>
           </button>
 
           {/* Mode Switcher: Apple Music vs Classic Karaoke */}
@@ -524,7 +528,7 @@ export const LyricsView: React.FC = () => {
                 <div className="space-y-12 sm:space-y-16">
                   {/* Line 1 (Dòng trên - Left aligned) */}
                   <div
-                    onClick={() => line1 && seek(line1.time)}
+                    onClick={() => line1 && seekToLine(line1.time)}
                     className={`cursor-pointer transition-all duration-200 text-left pl-4 sm:pl-10 ${
                       isLine1Active ? 'vt-lyric-active scale-102' : 'opacity-70 hover:opacity-95'
                     }`}
@@ -565,7 +569,7 @@ export const LyricsView: React.FC = () => {
 
                   {/* Line 2 (Dòng dưới - Right aligned) */}
                   <div
-                    onClick={() => line2 && seek(line2.time)}
+                    onClick={() => line2 && seekToLine(line2.time)}
                     className={`cursor-pointer transition-all duration-200 text-right pr-4 sm:pr-10 ${
                       isLine2Active ? 'vt-lyric-active scale-102' : 'opacity-70 hover:opacity-95'
                     }`}
@@ -622,7 +626,7 @@ export const LyricsView: React.FC = () => {
                   time={isActive ? currentTime + lyricOffset : 0}
                   progress={getLineProgress(idx)}
                   showTranslation={isTranslationEnabled}
-                  onSeek={seek}
+                  onSeek={seekToLine}
                   activeRef={isActive ? activeLineRef : undefined}
                 />
               );

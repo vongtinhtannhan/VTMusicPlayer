@@ -10,6 +10,7 @@ interface LyricsState {
   lyricsData: LyricsData | null;
   isLoading: boolean;
   isTranslating: boolean;
+  translationFailed: boolean;
   error: string | null;
   activeLineIndex: number;
   isLyricsOpen: boolean;
@@ -58,6 +59,8 @@ let fallbackSettingRevision = 0;
 // content so an edited .lrc is not served stale.
 const LYRICS_CACHE_LIMIT = 200;
 let activeCacheKey: string | null = null;
+// Last playback position seen, so an offset change applies while paused too.
+let lastPlaybackTime = 0;
 const localCacheKey = (trackId: string, text: string) => JSON.stringify(['local', trackId, text]);
 
 function cacheGet(cache: Map<string, LyricsData>, key: string): LyricsData | undefined {
@@ -91,6 +94,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
   lyricsData: null,
   isLoading: false,
   isTranslating: false,
+  translationFailed: false,
   error: null,
   activeLineIndex: -1,
   isLyricsOpen: false,
@@ -118,7 +122,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
   setTranslationEnabled: async (enabled: boolean) => {
     translationSettingRevision++;
     if (!enabled) cancelTranslation();
-    setStore({ isTranslationEnabled: enabled, ...(!enabled ? { isTranslating: false } : {}) });
+    setStore({ isTranslationEnabled: enabled, ...(!enabled ? { isTranslating: false, translationFailed: false } : {}) });
     await set(STORAGE_KEY_TRANSLATION, enabled);
     if (enabled && getStore().lyricsData) {
       await getStore().translateCurrentLyrics();
@@ -147,16 +151,20 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
       return;
     }
 
-    setStore({ isTranslating: true });
+    setStore({ isTranslating: true, translationFailed: false });
     const requestId = activeLyricsRequest;
     const controller = new AbortController();
     activeTranslation = controller;
 
     try {
-      const { translatedLines, detectedLang, targetLang } =
+      const { translatedLines, detectedLang, targetLang, failed } =
         await TranslationService.translateLyrics(lyricsData.parsedLines, undefined, controller.signal);
 
       if (requestId !== activeLyricsRequest || controller.signal.aborted) return;
+      if (failed) {
+        setStore({ isTranslating: false, translationFailed: true });
+        return;
+      }
       const translated: LyricsData = {
         ...lyricsData,
         parsedLines: translatedLines,
@@ -170,7 +178,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
       });
     } catch (err) {
       if (!controller.signal.aborted) console.warn('Translate current lyrics error:', err);
-      if (requestId === activeLyricsRequest && activeTranslation === controller) setStore({ isTranslating: false });
+      if (requestId === activeLyricsRequest && activeTranslation === controller) setStore({ isTranslating: false, translationFailed: true });
     } finally {
       if (activeTranslation === controller) activeTranslation = undefined;
     }
@@ -180,7 +188,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
     cancelTranslation();
     const requestId = ++activeLyricsRequest;
     activeCacheKey = null;
-    setStore({ lyricsData: null, isLoading: true, isTranslating: false, error: null, activeLineIndex: -1 });
+    setStore({ lyricsData: null, isLoading: true, isTranslating: false, translationFailed: false, error: null, activeLineIndex: -1 });
     await getStore().initLyricsSettings();
     if (requestId !== activeLyricsRequest) return;
 
@@ -291,7 +299,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
 
   loadCustomLrcFile: async (file: File, currentTrack: Track) => {
     cancelTranslation();
-    setStore({ isTranslating: false });
+    setStore({ isTranslating: false, translationFailed: false });
     const requestId = ++activeLyricsRequest;
     activeCacheKey = null;
     try {
@@ -331,7 +339,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
     const trimmed = text.trim();
     if (!trimmed) return;
     cancelTranslation();
-    setStore({ isTranslating: false });
+    setStore({ isTranslating: false, translationFailed: false });
     const requestId = ++activeLyricsRequest;
     activeCacheKey = null;
 
@@ -358,6 +366,7 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
   },
 
   updateActiveLine: (currentTime: number) => {
+    lastPlaybackTime = currentTime;
     const { lyricsData, activeLineIndex, lyricOffset } = getStore();
     if (!lyricsData || !lyricsData.parsedLines || lyricsData.parsedLines.length === 0) return;
 
@@ -370,12 +379,11 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
 
   setLyricOffset: (offset: number) => {
     setStore({ lyricOffset: Math.max(-5, Math.min(5, offset)) });
+    getStore().updateActiveLine(lastPlaybackTime);
   },
 
   adjustLyricOffset: (delta: number) => {
-    setStore((state) => ({
-      lyricOffset: Math.max(-5, Math.min(5, Number((state.lyricOffset + delta).toFixed(2)))),
-    }));
+    getStore().setLyricOffset(Number((getStore().lyricOffset + delta).toFixed(2)));
   },
 
   setKaraokeViewMode: (mode: 'apple' | 'karaoke_dual') => {
@@ -392,6 +400,6 @@ export const useLyricsStore = create<LyricsState>((setStore, getStore) => ({
     cancelTranslation();
     activeLyricsRequest++;
     activeCacheKey = null;
-    setStore({ lyricsData: null, isLoading: false, isTranslating: false, activeLineIndex: -1, error: null });
+    setStore({ lyricsData: null, isLoading: false, isTranslating: false, translationFailed: false, activeLineIndex: -1, error: null });
   },
 }));

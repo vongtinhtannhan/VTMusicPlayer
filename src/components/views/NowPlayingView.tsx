@@ -14,7 +14,7 @@ import { useTrackCoverUrl } from '../../utils/trackMedia';
 import {
   formatTime, getAudioQualityInfo, formatSampleRate, formatBitDepth, formatBitrate, formatChannels, formatFileSize,
 } from '../../utils/format';
-import { lineProgress } from '../../services/lyrics/parsers';
+import { lineProgress, lineSeekTime } from '../../services/lyrics/parsers';
 import { KaraokeText } from '../ui/KaraokeText';
 import { TrackCover } from '../ui/TrackCover';
 import { WaveProgress } from '../ui/WaveProgress';
@@ -324,6 +324,7 @@ const LyricsPanel: React.FC = () => {
   const isLoading = useLyricsStore((s) => s.isLoading);
   const activeLineIndex = useLyricsStore((s) => s.activeLineIndex);
   const lyricOffset = useLyricsStore((s) => s.lyricOffset);
+  const isTranslationEnabled = useLyricsStore((s) => s.isTranslationEnabled);
   const currentTime = usePlayerStore((s) => s.currentTime);
   const seek = usePlayerStore((s) => s.seek);
   const activeRef = useRef<HTMLButtonElement>(null);
@@ -350,7 +351,7 @@ const LyricsPanel: React.FC = () => {
           <button
             key={`${line.time}-${i}`}
             ref={active ? activeRef : undefined}
-            onClick={() => seek(line.time)}
+            onClick={() => seek(lineSeekTime(line.time, lyricOffset))}
             className={`block w-full text-left transition-all duration-300 ${active ? '' : 'opacity-45 hover:opacity-80'}`}
           >
             <KaraokeText
@@ -363,7 +364,7 @@ const LyricsPanel: React.FC = () => {
               activeColorClass="text-white"
               inactiveColorClass={active ? 'text-white/35' : 'text-white/70'}
             />
-            {line.translation && <span className="mt-1 block text-sm italic text-zinc-400">{line.translation}</span>}
+            {isTranslationEnabled && line.translation && <span className="mt-1 block text-sm italic text-zinc-400">{line.translation}</span>}
           </button>
         );
       })}

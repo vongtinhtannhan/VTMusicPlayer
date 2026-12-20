@@ -50,6 +50,8 @@ const FloatingLyricBarOpen: React.FC = () => {
 
   const lyricsData = useLyricsStore((s) => s.lyricsData);
   const activeLineIndex = useLyricsStore((s) => s.activeLineIndex);
+  const lyricOffset = useLyricsStore((s) => s.lyricOffset);
+  const isTranslationEnabled = useLyricsStore((s) => s.isTranslationEnabled);
   const currentTrack = useQueueStore((s) => s.currentTrack);
   const currentTime = usePlayerStore((s) => s.currentTime);
   const playNext = usePlayerStore((s) => s.playNext);
@@ -101,7 +103,7 @@ const FloatingLyricBarOpen: React.FC = () => {
   const currentLine = activeLineIndex >= 0 && activeLineIndex < lines.length ? lines[activeLineIndex] : null;
   const nextLine = activeLineIndex + 1 < lines.length ? lines[activeLineIndex + 1] : null;
 
-  const progressPercent = currentLine ? lineProgress(currentLine, currentTime) : 0;
+  const progressPercent = currentLine ? lineProgress(currentLine, currentTime + lyricOffset) : 0;
 
   const controlsVisible = hovered || showSettings;
 
@@ -223,7 +225,7 @@ const FloatingLyricBarOpen: React.FC = () => {
         artist={currentTrack?.artist || ''}
         currentLine={currentLine?.text || ''}
         nextLine={nextLine?.text}
-        translation={currentLine?.translation}
+        translation={isTranslationEnabled ? currentLine?.translation : undefined}
         progress={progressPercent}
         showTranslation={showTranslation}
         fontSizeClass={FONT_SIZE_CLASS[fontSize]}
