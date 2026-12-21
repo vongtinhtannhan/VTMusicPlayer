@@ -1,8 +1,8 @@
-# 🎵 VT Music Player Pro v1.3.6
+# 🎵 VT Music Player Pro v1.3.7
 
 > **Phần mềm nghe nhạc & Podcasts chất lượng cao trên PC với giao diện hiện đại, kế thừa và hoàn thiện toàn bộ các tính năng từ dự án Aonsoku cùng những tiện ích âm thanh chuyên sâu.**
 
-![Version](https://img.shields.io/badge/version-1.3.6-rose)
+![Version](https://img.shields.io/badge/version-1.3.7-rose)
 ![Framework](https://img.shields.io/badge/React-19-blue)
 ![Desktop](https://img.shields.io/badge/Electron-45-teal)
 ![Styling](https://img.shields.io/badge/Tailwind-v4-cyan)

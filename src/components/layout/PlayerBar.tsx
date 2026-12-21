@@ -187,7 +187,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       </div>
 
       {/* Track Info (Left) */}
-      <div className="playerbar-left flex items-center gap-4 w-1/4 min-w-[200px] relative z-10">
+      <div className="playerbar-left flex items-center gap-4 relative z-10">
         {currentTrack ? (
           <>
             <button
@@ -227,7 +227,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                   return (
                     <button
                       onClick={() => setIsAudioSpecsOpen(true)}
-                      className={`text-[9px] px-2 py-0.5 rounded-full font-extrabold uppercase tracking-wider border transition-all hover:scale-105 active:scale-95 shrink-0 ${quality.colorClass}`}
+                      className={`playerbar-badge text-[9px] px-2 py-0.5 rounded-full font-extrabold uppercase tracking-wider border transition-all hover:scale-105 active:scale-95 shrink-0 ${quality.colorClass}`}
                       title={`${quality.label} • Bấm để xem chi tiết thông số âm thanh`}
                     >
                       {quality.badge}
@@ -298,7 +298,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
                 size={13}
                 label={currentTrack.title}
                 onChange={(value) => void setRating(currentTrack.id, value).catch(() => {})}
-                className="hidden xl:inline-flex shrink-0"
+                className="playerbar-rating shrink-0"
               />
             )}
             {!currentTrack.isLiveStream && (
@@ -333,7 +333,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       </div>
 
       {/* Main Playback Controls (Center) */}
-      <div className="playerbar-center flex flex-col items-center justify-center w-2/4 max-w-xl px-4 relative z-10">
+      <div className="playerbar-center flex flex-col items-center justify-center px-4 relative z-10">
         <div className="playerbar-transport flex items-center gap-4 mb-2">
           {/* Shuffle */}
           <button
@@ -418,7 +418,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           )}
 
           {/* Visualizer bars */}
-          <div className="playerbar-optional ml-2 pl-2 border-l border-white/10 hidden sm:block">
+          <div className="playerbar-optional playerbar-viz ml-2 pl-2 border-l border-white/10 hidden sm:block">
             <AudioVisualizer barCount={10} className="h-4" />
           </div>
         </div>
@@ -435,7 +435,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       </div>
 
       {/* Auxiliary Controls (Right) */}
-      <div className="playerbar-right flex items-center justify-end gap-2.5 w-1/4 min-w-[200px] relative z-10">
+      <div className="playerbar-right flex items-center justify-end gap-2.5 relative z-10">
         {/* Playback Speed selector */}
         <div ref={speedRef} className="playerbar-optional relative">
           <button
