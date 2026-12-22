@@ -58,6 +58,44 @@ export function groupAlbums(tracks: Track[]): AlbumGroup[] {
   return Array.from(map.values());
 }
 
+/** Fields that decide which group a track is in, its place there, and the group's cover and year. */
+const GROUPING_FIELDS = ['id', 'source', 'album', 'artist', 'title', 'trackNumber', 'year', 'coverId', 'coverUrl', 'coverArtId'] as const;
+
+/**
+ * Remembers the last grouping. When only other fields changed (favourite, rating, play data), the
+ * order and the untouched groups are kept and just the groups holding a changed track are renewed,
+ * so liking one song does not regroup and re-sort the whole library.
+ */
+export function createGroupCache<G extends { tracks: Track[]; coverTrack?: Track; key: string }>(
+  build: (tracks: Track[]) => G[],
+  keyOf: (track: Track) => string,
+): (tracks: Track[]) => G[] {
+  let lastTracks: Track[] | null = null;
+  let lastGroups: G[] = [];
+  return (tracks) => {
+    if (tracks === lastTracks) return lastGroups;
+    const previous = lastTracks;
+    lastTracks = tracks;
+    if (!previous || previous.length !== tracks.length) return lastGroups = build(tracks);
+    const renewed = new Map<Track, Track>();
+    const keys = new Set<string>();
+    for (let i = 0; i < tracks.length; i++) {
+      const before = previous[i];
+      const after = tracks[i];
+      if (before === after) continue;
+      if (GROUPING_FIELDS.some((field) => before[field] !== after[field])) return lastGroups = build(tracks);
+      renewed.set(before, after);
+      keys.add(keyOf(after));
+    }
+    if (!renewed.size) return lastGroups;
+    return lastGroups = lastGroups.map((group) => keys.has(group.key) ? {
+      ...group,
+      tracks: group.tracks.map((track) => renewed.get(track) ?? track),
+      coverTrack: group.coverTrack && (renewed.get(group.coverTrack) ?? group.coverTrack),
+    } : group);
+  };
+}
+
 export function groupArtists(tracks: Track[]): ArtistGroup[] {
   const map = new Map<string, ArtistGroup>();
   for (const track of tracks) {

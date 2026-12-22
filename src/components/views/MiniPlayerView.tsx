@@ -13,6 +13,7 @@ import {
   Sparkles,
   Minus,
 } from 'lucide-react';
+import { useSeekBar } from '../ui/useSeekBar';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useAudioOutputStore } from '../../stores/useAudioOutputStore';
 import { useQueueStore } from '../../stores/useQueueStore';
@@ -29,33 +30,25 @@ interface MiniPlayerViewProps {
 function MiniProgress({ disabled }: { disabled: boolean }) {
   const dominant = usePlayerStore((s) => s.dominantColor);
   const palette = accentPalette(dominant);
-  const currentTime = usePlayerStore((s) => s.currentTime);
-  const duration = usePlayerStore((s) => s.duration);
-  const seek = usePlayerStore((s) => s.seek);
-  const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
+  const { shown, duration, fraction, scrubbing, inputProps } = useSeekBar();
   return (
     <>
       <span className="text-[9px] font-mono text-zinc-400 shrink-0 w-6 text-right">
-        {formatTime(currentTime)}
+        {formatTime(shown)}
       </span>
 
       {/* Progress Slider */}
       <div className="relative flex-1 group flex items-center">
         <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
           <div
-            className="h-full w-full origin-left rounded-full transition-transform duration-300 ease-linear"
-            style={{ transform: `scaleX(${progress})`, background: `linear-gradient(90deg, ${palette.base}, ${palette.light})` }}
+            className={`h-full w-full origin-left rounded-full ${scrubbing ? '' : 'transition-transform duration-300 ease-linear'}`}
+            style={{ transform: `scaleX(${fraction})`, background: `linear-gradient(90deg, ${palette.base}, ${palette.light})` }}
           />
         </div>
         <input
-          type="range"
-          min={0}
-          max={duration || 100}
-          step={0.1}
-          value={currentTime}
-          onChange={(e) => seek(Number.parseFloat(e.target.value))}
+          {...inputProps}
           disabled={disabled}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+          className="absolute inset-x-0 -inset-y-1 w-full h-3 opacity-0 cursor-pointer disabled:cursor-not-allowed"
         />
       </div>
 
@@ -133,9 +126,10 @@ export const MiniPlayerView: React.FC<MiniPlayerViewProps> = () => {
     >
       {/* Dynamic Background Glow */}
       <div
-        className="absolute inset-0 pointer-events-none opacity-20 blur-xl transition-all duration-700"
+        className="absolute inset-0 pointer-events-none opacity-20 blur-xl vt-color-follow"
         style={{
-          background: `radial-gradient(circle at 50% 50%, ${dominantColor || '#e11d48'}, transparent 80%)`,
+          ['--vt-c' as string]: dominantColor,
+          background: 'radial-gradient(circle at 50% 50%, var(--vt-c), transparent 80%)',
         }}
       />
 

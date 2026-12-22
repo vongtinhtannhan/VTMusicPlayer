@@ -37,22 +37,37 @@ export interface SearchRow {
 
 /** Incremental, bounded by the current library. Fields start with the display title. */
 export function createSearchIndex<T extends { id: string }>(fieldsFor: (item: T) => Array<string | undefined | null>) {
-  let entries = new Map<string, { fields: Array<string | undefined | null>; row: SearchRow }>();
+  interface Entry { item: T; row: SearchRow }
+  let entries = new Map<string, Entry>();
   let previous: readonly SearchRow[] = [];
+  let previousItems: readonly T[] | undefined;
+
+  function entryFor(item: T): Entry {
+    const known = entries.get(item.id);
+    if (known?.item === item) return known;
+    const fields = fieldsFor(item);
+    if (known && fields.length === known.row.fields.length && fields.every((value, i) => value === known.row.fields[i])) {
+      return { item, row: known.row };
+    }
+    const title = fields[0] || '';
+    return { item, row: { id: item.id, fields, key: buildSearchKey(...fields), sortTitle: sortableTitle(title), bucket: alphaBucket(title) } };
+  }
+
   return {
+    /** Index some items ahead of time, so a later `update` has little left to do. */
+    warm(items: readonly T[]): void {
+      for (const item of items) entries.set(item.id, entryFor(item));
+    },
     update(items: readonly T[]): readonly SearchRow[] {
-      const next = new Map<string, { fields: Array<string | undefined | null>; row: SearchRow }>();
+      if (items === previousItems) return previous;
+      const next = new Map<string, Entry>();
       const rows = items.map((item) => {
-        const fields = fieldsFor(item);
-        let entry = entries.get(item.id);
-        if (!entry || fields.length !== entry.fields.length || fields.some((value, i) => value !== entry!.fields[i])) {
-          const title = fields[0] || '';
-          entry = { fields, row: { id: item.id, fields, key: buildSearchKey(...fields), sortTitle: sortableTitle(title), bucket: alphaBucket(title) } };
-        }
+        const entry = entryFor(item);
         next.set(item.id, entry);
         return entry.row;
       });
       entries = next;
+      previousItems = items;
       if (rows.length !== previous.length || rows.some((row, i) => row !== previous[i])) previous = rows;
       return previous;
     },

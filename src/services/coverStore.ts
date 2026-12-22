@@ -25,6 +25,8 @@ const pendingLoads = new Map<string, Promise<string>>();
 const pendingSaves = new Map<string, Promise<string | undefined>>();
 const missing = new Set<string>();
 const recentlySaved = new Map<string, number>();
+// Known to be in storage: the other songs of an album need no lookup of their own.
+const stored = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
 
 const storageKey = (id: string, variant: CoverVariant) => `${id}:${variant}`;
@@ -104,6 +106,7 @@ export const CoverStore = {
     return (async () => {
       const id = `cv_${await sha1Hex(bytes)}`;
       recentlySaved.set(id, Date.now());
+      if (stored.has(id)) return id;
       const inFlight = pendingSaves.get(id);
       if (inFlight) return inFlight;
       const task = (async () => {
@@ -118,6 +121,7 @@ export const CoverStore = {
             const thumb = await makeThumbnail(full);
             await setMany([[fullKey, full], [thumbKey, thumb]], coverDb);
           }
+          stored.add(id);
           const refreshFull = missing.delete(fullKey);
           const refreshThumb = missing.delete(thumbKey);
           if (refreshFull) void this.load(id, 'full');
@@ -224,6 +228,7 @@ export const CoverStore = {
         const id = String(key).replace(/:(full|thumb)$/, '');
         if (referenced.has(id) || recentlySaved.has(id) || pendingSaves.has(id) ||
             listeners.has(storageKey(id, 'full')) || listeners.has(storageKey(id, 'thumb'))) continue;
+        stored.delete(id);
         await del(key, coverDb);
         for (const variant of ['full', 'thumb'] as const) {
           const url = urlCache[variant].get(id);

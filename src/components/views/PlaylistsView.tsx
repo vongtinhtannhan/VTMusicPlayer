@@ -1,14 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { beginLoading } from '../../stores/useLoadingTasks';
 import { WindowedRows } from '../ui/WindowedRows';
-import { Play, Plus, Trash2, ListMusic, Music, Flame, Sparkles, Clock, Heart, Disc, Upload, Download, X, Pencil, Star } from 'lucide-react';
+import { Play, Plus, Trash2, ListMusic, Music, Flame, Sparkles, Clock, Heart, Disc, Upload, Download, X, Pencil, Star, Shuffle } from 'lucide-react';
 import { SmartPlaylistEditorModal } from '../modals/SmartPlaylistEditorModal';
 import { useSmartPlaylistStore } from '../../stores/useSmartPlaylistStore';
-import { evaluateSmartPlaylist, type CustomSmartPlaylist } from '../../services/smartRules';
+import { countSmartPlaylist, evaluateSmartPlaylist, usesPlayCount, type CustomSmartPlaylist } from '../../services/smartRules';
 import { decodeM3u, exportM3u, matchM3u, parseM3u, playlistNameFromFile } from '../../services/m3u';
 import { SMART_PLAYLIST_IDS, useLibraryStore } from '../../stores/useLibraryStore';
 import { useQueueStore } from '../../stores/useQueueStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
+import { askText } from '../../stores/usePromptStore';
+import { offerUndo } from '../../stores/useToastStore';
 import { useStatsStore, type TrackPlayStat } from '../../stores/useStatsStore';
 import type { Track } from '../../types';
 import { formatTime, formatAudioSummary, getAudioQualityInfo } from '../../utils/format';
@@ -21,8 +23,24 @@ interface SmartPlaylistDef {
   description: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
   colorClass: string;
-  getTracks: (tracks: Track[], trackMap: Record<string, TrackPlayStat>) => Track[];
+  /** Depends on play counts, so it is worth recomputing after a listen. */
+  usesPlays: boolean;
+  getTracks: (tracks: Track[], trackMap: PlayStats) => Track[];
+  /** Length of getTracks() without sorting the library. */
+  count: (tracks: Track[]) => number;
 }
+
+type PlayStats = Record<string, TrackPlayStat>;
+const NO_STATS: PlayStats = {};
+
+const isHiRes = (t: Track) => Boolean(
+  t.isHiRes ||
+  (t.bitsPerSample && t.bitsPerSample >= 24) ||
+  (t.sampleRate && t.sampleRate >= 88200) ||
+  t.format === 'DSD');
+const isFavorite = (t: Track) => Boolean(t.isFavorite);
+const countWhere = (tracks: Track[], test: (track: Track) => boolean) =>
+  tracks.reduce((total, track) => total + (test(track) ? 1 : 0), 0);
 
 const SMART_PLAYLISTS: SmartPlaylistDef[] = [
   {
@@ -32,6 +50,8 @@ const SMART_PLAYLISTS: SmartPlaylistDef[] = [
     description: '25 bài hát có lượt nghe và thời lượng thưởng thức nhiều nhất trong thư viện',
     icon: Flame,
     colorClass: 'text-amber-400 bg-amber-500/15 border-amber-500/30',
+    usesPlays: true,
+    count: (allTracks) => Math.min(25, allTracks.length),
     getTracks: (allTracks, trackMap) => {
       return [...allTracks]
         .sort((a, b) => (trackMap[b.id]?.count || 0) - (trackMap[a.id]?.count || 0))
@@ -45,15 +65,9 @@ const SMART_PLAYLISTS: SmartPlaylistDef[] = [
     description: 'Tuyển tập toàn bộ bản ghi âm chuẩn Audiophile chất lượng phòng thu',
     icon: Sparkles,
     colorClass: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30',
-    getTracks: (allTracks) => {
-      return allTracks.filter(
-        (t) =>
-          t.isHiRes ||
-          (t.bitsPerSample && t.bitsPerSample >= 24) ||
-          (t.sampleRate && t.sampleRate >= 88200) ||
-          t.format === 'DSD'
-      );
-    },
+    usesPlays: false,
+    count: (allTracks) => countWhere(allTracks, isHiRes),
+    getTracks: (allTracks) => allTracks.filter(isHiRes),
   },
   {
     id: SMART_PLAYLIST_IDS.recent,
@@ -62,6 +76,8 @@ const SMART_PLAYLISTS: SmartPlaylistDef[] = [
     description: '30 bài hát được nhập vào thư viện gần đây nhất',
     icon: Clock,
     colorClass: 'text-blue-400 bg-blue-500/15 border-blue-500/30',
+    usesPlays: false,
+    count: (allTracks) => Math.min(30, allTracks.length),
     getTracks: (allTracks) => {
       return [...allTracks].sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0)).slice(0, 30);
     },
@@ -73,9 +89,9 @@ const SMART_PLAYLISTS: SmartPlaylistDef[] = [
     description: 'Tất cả các bài hát bạn đã thả tim yêu thích',
     icon: Heart,
     colorClass: 'text-rose-400 bg-rose-500/15 border-rose-500/30',
-    getTracks: (allTracks) => {
-      return allTracks.filter((t) => t.isFavorite);
-    },
+    usesPlays: false,
+    count: (allTracks) => countWhere(allTracks, isFavorite),
+    getTracks: (allTracks) => allTracks.filter(isFavorite),
   },
 ];
 
@@ -85,7 +101,7 @@ export const PlaylistsView: React.FC = () => {
   const activePlaylistId = useLibraryStore((s) => s.activePlaylistId);
   const openPlaylist = useLibraryStore((s) => s.openPlaylist);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
-  const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
+  const deletePlaylistWithUndo = useLibraryStore((s) => s.deletePlaylistWithUndo);
   const removeTrackFromPlaylist = useLibraryStore((s) => s.removeTrackFromPlaylist);
   const createPlaylistWithTracks = useLibraryStore((s) => s.createPlaylistWithTracks);
   const m3uInput = useRef<HTMLInputElement>(null);
@@ -103,7 +119,6 @@ export const PlaylistsView: React.FC = () => {
     ...SMART_PLAYLISTS.map((playlist) => ({
       ...playlist,
       custom: undefined as CustomSmartPlaylist | undefined,
-      tracks: playlist.getTracks(tracks, trackMap),
     })),
     ...customSmart.map((def) => ({
       id: def.id,
@@ -113,22 +128,43 @@ export const PlaylistsView: React.FC = () => {
       icon: Star,
       colorClass: 'text-amber-400 bg-amber-500/15 border-amber-500/30',
       custom: def as CustomSmartPlaylist | undefined,
-      tracks: evaluateSmartPlaylist(tracks, def, (id) => trackMap[id]?.count || 0),
+      usesPlays: usesPlayCount(def),
+      count: (all: Track[], stats: PlayStats) => countSmartPlaylist(all, def, (id) => stats[id]?.count || 0),
+      getTracks: (all: Track[], stats: PlayStats, seed: number) =>
+        evaluateSmartPlaylist(all, def, (id) => stats[id]?.count || 0, undefined, seed),
     })),
-  ], [tracks, trackMap, customSmart]);
+  ], [customSmart]);
   const activeSmart = selectedPlaylist ? undefined
     : smartPlaylists.find((playlist) => playlist.id === activePlaylistId) ?? smartPlaylists[0];
+  const activeSmartId = activeSmart?.id;
+  // A random playlist gets a new order each time it is opened or reshuffled, and keeps it in between.
+  const [shuffleRound, setShuffleRound] = useState(0);
+  const seed = useMemo(() => 1 + Math.floor(Math.random() * 0x7ffffffe), [activeSmartId, shuffleRound]);
+  const activeStats = activeSmart?.usesPlays ? trackMap : NO_STATS;
+  const smartTracks = useMemo(() => activeSmart?.getTracks(tracks, activeStats, seed), [activeSmart, tracks, activeStats, seed]);
+
+  // Only the open playlist is built. The other ones just show how many tracks they have, which is
+  // counted when the app is idle; the previous numbers stay up meanwhile.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const countStats = smartPlaylists.some((playlist) => playlist.custom && playlist.usesPlays) ? trackMap : NO_STATS;
+  useEffect(() => {
+    const idle = window.requestIdleCallback(() => {
+      setCounts(Object.fromEntries(smartPlaylists.map((playlist) => [playlist.id, playlist.count(tracks, countStats)])));
+    }, { timeout: 1000 });
+    return () => window.cancelIdleCallback(idle);
+  }, [smartPlaylists, tracks, countStats]);
+
   const currentTracks = useMemo(() => {
-    if (activeSmart) return activeSmart.tracks;
+    if (smartTracks) return smartTracks;
     if (!selectedPlaylist?.trackIds.length) return [];
     const tracksById = new Map(tracks.map((track) => [track.id, track]));
     return selectedPlaylist.trackIds.map((id) => tracksById.get(id)).filter((track) => track !== undefined);
-  }, [activeSmart, selectedPlaylist, tracks]);
+  }, [smartTracks, selectedPlaylist, tracks]);
 
   const handleCreateNew = async () => {
-    const name = window.prompt('Nhập tên danh sách phát mới:', 'Tuyển tập yêu thích');
-    if (name && name.trim()) {
-      const pl = await createPlaylist(name.trim()).catch(() => null);
+    const name = await askText({ title: 'Tên danh sách phát mới', initial: 'Tuyển tập yêu thích' });
+    if (name) {
+      const pl = await createPlaylist(name).catch(() => null);
       if (!pl) return;
       openPlaylist(pl.id);
     }
@@ -229,7 +265,7 @@ export const PlaylistsView: React.FC = () => {
                     <span className="truncate">{sp.name}</span>
                   </div>
                   <span className="text-[10px] font-mono text-zinc-500 font-bold bg-white/5 px-2 py-0.5 rounded-full">
-                    {sp.tracks.length}
+                    {isSelected ? currentTracks.length : counts[sp.id] ?? '…'}
                   </span>
                 </button>
                 {sp.custom && (
@@ -316,7 +352,9 @@ export const PlaylistsView: React.FC = () => {
                         {pl.trackIds.length}
                       </span>
                       <button
-                        onClick={() => void deletePlaylist(pl.id).catch(() => {})}
+                        onClick={() => void deletePlaylistWithUndo(pl.id)
+                          .then((undo) => offerUndo('Đã xóa playlist', `"${pl.name}" (${pl.trackIds.length} bài). Các bài hát vẫn còn trong thư viện.`, undo))
+                          .catch(() => {})}
                         className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 hover:text-rose-400 text-zinc-500 transition-opacity"
                         title="Xóa playlist"
                       >
@@ -352,6 +390,16 @@ export const PlaylistsView: React.FC = () => {
 
           {currentTracks.length > 0 && (
             <div className="flex items-center gap-2">
+            {activeSmart?.custom?.sort === 'random' && (
+              <button
+                onClick={() => setShuffleRound((round) => round + 1)}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/5 border border-white/10 text-zinc-200 text-xs font-semibold hover:bg-white/10 transition-colors"
+                title="Xếp lại theo một thứ tự ngẫu nhiên khác"
+              >
+                <Shuffle size={14} />
+                <span>Xáo lại</span>
+              </button>
+            )}
             <button
               onClick={handleExportM3u}
               className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/5 border border-white/10 text-zinc-200 text-xs font-semibold hover:bg-white/10 transition-colors"

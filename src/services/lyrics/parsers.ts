@@ -53,8 +53,16 @@ function lrcWords(body: string, lineTime: number): LyricWord[] | undefined {
 export const joinWords = (words: readonly LyricWord[]) =>
   words.map((word, i) => word.text + (word.space && i < words.length - 1 ? ' ' : '')).join('');
 
+/** Seconds that `[offset:±ms]` moves the lyrics earlier (negative = later). */
+function lrcOffset(text: string): number {
+  const tag = /^\s*\[offset:\s*([+-]?\d+)\s*\]/im.exec(text);
+  return tag ? Number(tag[1]) / 1000 : 0;
+}
+
 export function parseLrc(text: string): LyricLine[] {
   if (!text) return [];
+  const offset = lrcOffset(text);
+  const shift = (time: number) => Math.max(0, time - offset);
   const lines: LyricLine[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -67,7 +75,10 @@ export function parseLrc(text: string): LyricLine[] {
       // Word timing only makes sense for a line that is sung once.
       const words = stamps.length === 1 ? lrcWords(body, time) : undefined;
       const plain = body.replace(WORD_TAG, '').replace(/\s+/g, ' ').trim();
-      lines.push({ time, text: words ? joinWords(words) : plain || '♪', ...(words ? { words } : {}) });
+      if (offset && words) {
+        for (const word of words) { word.time = shift(word.time); word.end = word.end && shift(word.end); }
+      }
+      lines.push({ time: shift(time), text: words ? joinWords(words) : plain || '♪', ...(words ? { words } : {}) });
     }
   }
   return withDurations(lines);

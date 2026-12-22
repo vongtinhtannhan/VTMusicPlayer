@@ -113,6 +113,36 @@ function shuffled<T>(items: T[], seed: number): T[] {
   return out;
 }
 
+function matcher(def: Pick<CustomSmartPlaylist, 'match' | 'rules'>, plays: PlayCounter, now: number): (track: Track) => boolean {
+  const rules = def.rules.filter((rule) => rule.value !== '' && rule.value !== undefined);
+  return (track) => {
+    if (track.source === 'radio') return false;
+    if (rules.length === 0) return true;
+    const test = (rule: SmartRule) => matchesRule(track, rule, plays, now);
+    return def.match === 'any' ? rules.some(test) : rules.every(test);
+  };
+}
+
+/** Whether play counts can change this playlist (otherwise listening never needs to recompute it). */
+export function usesPlayCount(def: Pick<CustomSmartPlaylist, 'rules' | 'sort'>): boolean {
+  return def.sort === 'plays' || def.rules.some((rule) => rule.field === 'plays');
+}
+
+/** Number of tracks in a smart playlist, without building or sorting it. */
+export function countSmartPlaylist(
+  tracks: readonly Track[],
+  def: Pick<CustomSmartPlaylist, 'match' | 'rules' | 'limit'>,
+  plays: PlayCounter,
+  now = Date.now(),
+): number {
+  const matches = matcher(def, plays, now);
+  let count = 0;
+  for (const track of tracks) {
+    if (matches(track) && ++count === def.limit) break;
+  }
+  return count;
+}
+
 export function evaluateSmartPlaylist(
   tracks: readonly Track[],
   def: Pick<CustomSmartPlaylist, 'match' | 'rules' | 'sort' | 'limit'>,
@@ -120,14 +150,7 @@ export function evaluateSmartPlaylist(
   now = Date.now(),
   seed = 1,
 ): Track[] {
-  const local = tracks.filter((track) => track.source !== 'radio');
-  const rules = def.rules.filter((rule) => rule.value !== '' && rule.value !== undefined);
-  let result = rules.length === 0
-    ? local.slice()
-    : local.filter((track) => {
-      const test = (rule: SmartRule) => matchesRule(track, rule, plays, now);
-      return def.match === 'any' ? rules.some(test) : rules.every(test);
-    });
+  let result = tracks.filter(matcher(def, plays, now));
   switch (def.sort) {
     case 'rating': result = result.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)); break;
     case 'plays': result = result.sort((a, b) => plays(b.id) - plays(a.id)); break;

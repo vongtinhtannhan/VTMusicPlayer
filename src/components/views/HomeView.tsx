@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Disc3, Music2, Play } from 'lucide-react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -6,7 +6,7 @@ import { useQueueStore } from '../../stores/useQueueStore';
 import { useStatsStore } from '../../stores/useStatsStore';
 import { useFavoriteAlbumsStore } from '../../stores/useFavoriteAlbumsStore';
 import type { Track } from '../../types';
-import { groupAlbums, UNKNOWN_ALBUM, VARIOUS_ARTISTS, type AlbumGroup } from '../../utils/libraryGroups';
+import { albumKey, createGroupCache, groupAlbums, UNKNOWN_ALBUM, VARIOUS_ARTISTS, type AlbumGroup } from '../../utils/libraryGroups';
 import { TrackCover } from '../ui/TrackCover';
 import { HomeHero } from './HomeHero';
 
@@ -118,7 +118,9 @@ export function HomeView() {
   const trackMap = useStatsStore((state) => state.trackMap);
   const favoriteAlbumList = useFavoriteAlbumsStore((state) => state.favorites);
   const music = useMemo(() => tracks.filter((track) => track.source === 'local' || track.source === 'subsonic'), [tracks]);
-  const albums = useMemo(() => groupAlbums(music).filter((album) => album.album !== UNKNOWN_ALBUM), [music]);
+  const [albumsOf] = useState(() => createGroupCache(
+    (list) => groupAlbums(list).filter((album) => album.album !== UNKNOWN_ALBUM), (track) => albumKey(track.album)));
+  const albums = useMemo(() => albumsOf(music), [music, albumsOf]);
   const recentTracks = useMemo(() => rank(music, (track) => track.dateAdded), [music]);
   const recentAlbums = useMemo(() => rank(albums, (album) => album.tracks.reduce(
     (latest, track) => Math.max(latest, track.dateAdded || 0), 0,

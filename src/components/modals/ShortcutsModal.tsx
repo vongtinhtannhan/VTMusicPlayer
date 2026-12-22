@@ -49,7 +49,6 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
         { keys: ['V'], description: 'Ambient Visualizer (Đĩa than / Cassette / Galaxy)' },
         { keys: ['N'], description: 'Bật / Tắt Chế độ Mini Player' },
         { keys: ['Q'], description: 'Danh sách chờ (Queue Drawer)' },
-        { keys: ['D'], description: 'Công cụ Dọn bài trùng lặp (Duplicate Cleaner)' },
         { keys: ['Esc'], description: 'Đóng nhanh bất kỳ cửa sổ / modal nào' },
       ],
     },
@@ -65,7 +64,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
     {
       title: 'Chuyển nhanh danh mục & Tìm kiếm',
       shortcuts: [
-        { keys: ['/'], description: 'Tìm kiếm bài hát (hoặc Ctrl + F)' },
+        { keys: ['/'], description: 'Tìm kiếm bài hát' },
         { keys: ['← / →'], description: 'Album, Nghệ sĩ: trang trước / trang sau (hoặc PageUp / PageDown)' },
         { keys: ['Shift', 'PageUp / PageDown'], description: 'Album, Nghệ sĩ: về trang đầu / trang cuối' },
         { keys: ['1'], description: 'Mục Bài hát' },

@@ -23,6 +23,9 @@ const DECK_HANDLERS = [
 
 const CROSSFADE_CURVES = equalPowerCurves();
 
+// A preloaded deck needs about this long from play() to its first sample; start it that much early.
+const START_LATENCY_SECONDS = 0.02;
+
 const LIMITER_THRESHOLD_DB = -1;
 const LIMITER_RATIO = 20;
 // Chromium's DynamicsCompressor adds automatic make-up gain: (1 / gain at 0 dBFS) ^ 0.6.
@@ -57,6 +60,8 @@ class AudioEngine {
   private levelGains = new Map<HTMLAudioElement, GainNode>();
   private levelDb = new Map<HTMLAudioElement, number>();
   private outgoing: OutgoingDeck | null = null;
+  /** Source loaded ahead of time on the idle deck (gapless), until load() uses or replaces it. */
+  private preloadedSrc = '';
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   // Finer analyser for the ambient visualizer (512 bins); the 64-bin one above feeds the small meters.
@@ -131,7 +136,7 @@ class AudioEngine {
   public beginCrossfade(): string {
     this.stopOutgoing();
     const old = this.audio;
-    const next = this.decks[0] === old ? this.decks[1] : this.decks[0];
+    const next = this.idleDeck();
     const oldGain = this.deckGains.get(old);
     const nextGain = this.deckGains.get(next);
     if (!oldGain || !nextGain || !this.audioCtx) return '';
@@ -155,6 +160,47 @@ class AudioEngine {
     this.outgoing = outgoing;
     this.audio = next;
     return old.getAttribute('src') || '';
+  }
+
+  private idleDeck(): HTMLAudioElement {
+    return this.decks[0] === this.audio ? this.decks[1] : this.decks[0];
+  }
+
+  /** Buffer `src` on the idle deck so a gapless join can start it at once. */
+  public preload(src: string): void {
+    if (!src || this.outgoing || this.exclusive || this.preloadedSrc === src) return;
+    this.setSource(this.idleDeck(), src);
+    this.preloadedSrc = src;
+  }
+
+  /** Drop a preloaded source that will not be played. */
+  public discardPreload(): void {
+    if (!this.preloadedSrc) return;
+    this.preloadedSrc = '';
+    if (this.outgoing) return;
+    const deck = this.idleDeck();
+    deck.removeAttribute('src');
+    deck.load();
+  }
+
+  /**
+   * Gapless join, after beginCrossfade(): let the old deck play out at full level and resolve when
+   * it is about to end, so the caller starts the active deck right there. No fade, nothing cut.
+   */
+  public async waitForTail(): Promise<void> {
+    this.resetDeckGain(this.audio);
+    const outgoing = this.outgoing;
+    if (!outgoing) return;
+    const tail = outgoing.audio;
+    const left = Number.isFinite(tail.duration)
+      ? (tail.duration - tail.currentTime) / (tail.playbackRate || 1)
+      : 0;
+    // The tail unloads itself on 'ended'; this only catches one that stalls.
+    outgoing.timer = window.setTimeout(() => {
+      if (this.outgoing === outgoing) this.stopOutgoing();
+    }, left * 1000 + 1000);
+    const wait = left - START_LATENCY_SECONDS;
+    if (wait > 0) await new Promise<void>((resolve) => { window.setTimeout(resolve, wait * 1000); });
   }
 
   /** Start the equal-power ramps: the tail fades out while the active deck fades in. */
@@ -670,18 +716,26 @@ class AudioEngine {
   }
 
   public load(src: string): void {
+    const preloaded = this.preloadedSrc;
+    this.preloadedSrc = '';
+    // The active deck already holds this source, buffered by preload().
+    if (src && preloaded === src && this.audio.getAttribute('src') === src && !this.audio.error) return;
     if (!src) {
       this.audio.removeAttribute('src');
       this.audio.load();
       return;
     }
+    this.setSource(this.audio, src);
+  }
+
+  private setSource(deck: HTMLAudioElement, src: string): void {
     if (src.startsWith('blob:') || src.startsWith('file:') || src.startsWith('data:')) {
-      this.audio.removeAttribute('crossorigin');
+      deck.removeAttribute('crossorigin');
     } else {
-      this.audio.crossOrigin = 'anonymous';
+      deck.crossOrigin = 'anonymous';
     }
-    if (this.audio.getAttribute('src') === src) this.audio.load();
-    else this.audio.src = src;
+    if (deck.getAttribute('src') === src) deck.load();
+    else deck.src = src;
   }
 
   public async play(): Promise<void> {

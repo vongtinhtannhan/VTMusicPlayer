@@ -30,7 +30,10 @@ export class MediaSessionService {
     onPause: () => void;
     onNext: () => void;
     onPrev: () => void;
+    /** Jump to a position (seconds from the start). */
     onSeek: (seconds: number) => void;
+    /** Move by an offset (seconds, negative = back). */
+    onSeekBy: (seconds: number) => void;
   }): void {
     if (!('mediaSession' in navigator)) return;
 
@@ -45,10 +48,10 @@ export class MediaSessionService {
         }
       });
       navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-        actions.onSeek(Math.max(0, (details.seekOffset || 10) * -1));
+        actions.onSeekBy(-(details.seekOffset || 10));
       });
       navigator.mediaSession.setActionHandler('seekforward', (details) => {
-        actions.onSeek(details.seekOffset || 10);
+        actions.onSeekBy(details.seekOffset || 10);
       });
     } catch (err) {
       console.warn('Error setting MediaSession handlers:', err);

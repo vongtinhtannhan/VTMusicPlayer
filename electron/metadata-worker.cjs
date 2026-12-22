@@ -1,18 +1,39 @@
 const { parentPort } = require('node:worker_threads');
 const { stat } = require('node:fs/promises');
+const path = require('node:path');
+const { measureMpegDuration } = require('./mpeg-duration.cjs');
 
 const parser = import('music-metadata');
+const MPEG_FILE = /\.(mp3|aac)$/i;
+
+/** Tags and format of one file, with its length even when no header states it. */
+async function parseTrack(parseFile, filePath, options) {
+  if (!MPEG_FILE.test(path.extname(filePath))) return parseFile(filePath, { ...options, duration: true });
+  // `duration: true` would count the frames of these files one small read at a time.
+  const parsed = await parseFile(filePath, { ...options, duration: false });
+  const { format } = parsed;
+  if (!/^(MPEG|ADTS)/.test(format.container ?? '')) {
+    return format.duration ? parsed : parseFile(filePath, { ...options, duration: true });
+  }
+  // "CBR" may only be a guess from the first frames, which is wrong for some VBR files.
+  if (format.duration && format.codecProfile !== 'CBR') return parsed;
+  const measured = await measureMpegDuration(filePath, { trustHeader: Boolean(format.duration) });
+  return measured ? { ...parsed, format: { ...format, ...measured } } : parsed;
+}
 
 parentPort.on('message', async ({ filePath, loudnessOnly }) => {
   try {
     const before = await stat(filePath);
     const { parseFile } = await parser;
-    const parsed = await parseFile(filePath, {
-      duration: !loudnessOnly,
+    const options = {
       skipCovers: loudnessOnly,
       maxMemoryAllocation: 16 * 1024 * 1024,
       maxMetadataEntries: 10_000,
-    }).catch((error) => {
+    };
+    const parsed = await (loudnessOnly
+      ? parseFile(filePath, { ...options, duration: false })
+      : parseTrack(parseFile, filePath, options)
+    ).catch((error) => {
       if (!loudnessOnly) throw error;
       return null;
     });

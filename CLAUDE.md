@@ -24,6 +24,7 @@ Tests (Node built-in test runner, single file):
 ```bash
 node --test tests/plan-regressions.cjs
 node --test --test-name-pattern "B01" tests/plan-regressions.cjs   # run one test by ID/name
+node --test tests/new-features.cjs tests/audit-2026-12.cjs tests/speed-2026-12.cjs   # the other suites
 node tests/performance-audit.cjs                                   # synthetic timing measurements
 ```
 
@@ -39,7 +40,7 @@ The `.bat` launchers call the tools in `node_modules` with `node` directly, some
 
 **File access is permission-gated.** The main process only serves disk files the user granted: folders picked via `select-music-folder` (`authorizedMusicRoots`) or files dropped and authorized via `authorize-audio-file` (`authorizedMusicFiles`). Library audio is streamed through the privileged custom `vtmedia:` protocol (`protocol.handle('vtmedia', …)`), which is also whitelisted in the CSP in `index.html`. Grants are in-memory and re-established on startup from the saved folder list. When adding IPC that touches the filesystem, go through these checks.
 
-**Metadata parsing runs off the UI thread.** In Electron, `metadata-jobs.cjs` queues jobs into a `worker_threads` worker (`metadata-worker.cjs`, using `music-metadata`). For packaged builds, `build/build-audio-helper.cjs` (electron-builder `beforePack`) bundles that worker with esbuild into `dist/electron-metadata-worker.cjs`, which is `asarUnpack`ed. If you change the worker's dependencies, packaging depends on that bundle step. In the browser, `src/workers/musicMetadata.worker.ts` does the equivalent job, and `src/services/audioHeaderParser.ts` is a hand-written FLAC/WAV/MP3 header parser.
+**Metadata parsing runs off the UI thread.** In Electron, `metadata-jobs.cjs` queues jobs into a `worker_threads` worker (`metadata-worker.cjs`, using `music-metadata`). For packaged builds, `build/build-audio-helper.cjs` (electron-builder `beforePack`) bundles that worker with esbuild into `dist/electron-metadata-worker.cjs`, which is `asarUnpack`ed. If you change the worker's dependencies, packaging depends on that bundle step: `node_modules` is excluded from the package (`build.files`), so nothing else in `electron/` may require an npm package (test T7). MP3/AAC length comes from `mpeg-duration.cjs`, because `music-metadata` with `duration: true` is extremely slow on files without a Xing header. In the browser, `src/workers/musicMetadata.worker.ts` does the equivalent job, and `src/services/audioHeaderParser.ts` is a hand-written FLAC/WAV/MP3 header parser.
 
 **Renderer entry.** `src/main.tsx` renders either `App` or, when the hash is `#desktop-lyric`, the separate transparent `DesktopLyricWindow` (a second BrowserWindow kept in sync over IPC). `App.tsx` switches views (`components/views/`) and modals (`components/modals/`); there is no router.
 
@@ -54,7 +55,7 @@ The `.bat` launchers call the tools in `node_modules` with `node` directly, some
 
 ## Tests
 
-`tests/plan-regressions.cjs` transpiles individual `src/` TypeScript files with the `typescript` API and runs them in a `vm` context. Each `require` must be supplied as an explicit mock (missing mocks fail with "Missing mock for …"), and `idb-keyval` is replaced by an in-memory `storage()` helper. When a module under test gains a new import, add a mock for it in the test's `load(...)` call. Test names start with IDs (B01, F04, Q03, …) that match the fix/optimisation plans in `docs/` (`KE-HOACH-*.md` / `PHAN-TICH-*.md` / `BAO-CAO-*.md`).
+The suites share `tests/helpers.cjs`, whose `load()` transpiles individual `src/` TypeScript files with the `typescript` API and runs them in a `vm` context. Each `require` must be supplied as an explicit mock (missing mocks fail with "Missing mock for …"), and `idb-keyval` is replaced by an in-memory `storage()` helper. When a module under test gains a new import, add a mock for it in the test's `load(...)` call. Test names start with IDs (B01, F04, Q03, …) that match the fix/optimisation plans in `docs/` (`KE-HOACH-*.md` / `PHAN-TICH-*.md` / `BAO-CAO-*.md`).
 
 ## Conventions
 

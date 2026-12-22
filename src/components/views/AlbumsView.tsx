@@ -7,7 +7,7 @@ import { useFavoriteAlbumsStore } from '../../stores/useFavoriteAlbumsStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import type { Track } from '../../types';
 import { TrackCover } from '../ui/TrackCover';
-import { groupAlbums, VARIOUS_ARTISTS } from '../../utils/libraryGroups';
+import { albumKey, createGroupCache, groupAlbums, VARIOUS_ARTISTS } from '../../utils/libraryGroups';
 import { CollectionDetailView } from './CollectionDetailView';
 import { AlphabetFilter } from '../ui/AlphabetFilter';
 import { alphaBucket, compareVi, sortableTitle } from '../../utils/search';
@@ -24,10 +24,11 @@ export const AlbumsView: React.FC = () => {
   const toggleFavoriteAlbum = useFavoriteAlbumsStore((s) => s.toggleFavorite);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
 
-  const albums = useMemo(
-    () => groupAlbums(tracks).sort((a, b) => compareVi(sortableTitle(a.album), sortableTitle(b.album))),
-    [tracks],
-  );
+  const [albumsOf] = useState(() => createGroupCache(
+    (list) => groupAlbums(list).sort((a, b) => compareVi(sortableTitle(a.album), sortableTitle(b.album))),
+    (track) => albumKey(track.album),
+  ));
+  const albums = useMemo(() => albumsOf(tracks), [tracks, albumsOf]);
   const favoriteKeys = useMemo(() => new Set(favoriteAlbums.map((f) => f.key)), [favoriteAlbums]);
   const favoriteCount = useMemo(() => albums.filter((a) => favoriteKeys.has(a.key)).length, [albums, favoriteKeys]);
   const scopedAlbums = useMemo(

@@ -10,11 +10,13 @@ import { useQueueStore } from '../../stores/useQueueStore';
 import { useLyricsStore } from '../../stores/useLyricsStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useNowPlayingStore } from '../../stores/useNowPlayingStore';
-import { useTrackCoverUrl } from '../../utils/trackMedia';
+import { closeNowPlaying, isCoverTransitionRunning } from '../../utils/coverTransition';
+import { hasTrackCover, useTrackCoverUrl } from '../../utils/trackMedia';
 import {
   formatTime, getAudioQualityInfo, formatSampleRate, formatBitDepth, formatBitrate, formatChannels, formatFileSize,
 } from '../../utils/format';
 import { lineProgress, lineSeekTime } from '../../services/lyrics/parsers';
+import { CoverFade } from '../ui/CoverFade';
 import { KaraokeText } from '../ui/KaraokeText';
 import { TrackCover } from '../ui/TrackCover';
 import { WaveProgress } from '../ui/WaveProgress';
@@ -196,7 +198,7 @@ const Turntable = memo(function Turntable({ coverUrl, color, playing, hasTrack, 
             <circle key={r} cx={RECORD.x} cy={RECORD.y} r={r} fill="none" stroke="black" strokeOpacity="0.7" strokeWidth="0.55" />
           ))}
           {coverUrl ? (
-            <image href={coverUrl} x={RECORD.x - LABEL_RADIUS} y={RECORD.y - LABEL_RADIUS}
+            <image key={coverUrl} className="vt-cover-in" href={coverUrl} x={RECORD.x - LABEL_RADIUS} y={RECORD.y - LABEL_RADIUS}
               width={LABEL_RADIUS * 2} height={LABEL_RADIUS * 2} preserveAspectRatio="xMidYMid slice"
               clipPath={`url(#label-${clipId})`} />
           ) : (
@@ -437,7 +439,9 @@ function trackSpecLines(track?: Track | null): Array<[string, string]> {
 }
 
 export const NowPlayingView: React.FC = () => {
-  const close = useNowPlayingStore((s) => s.close);
+  const close = closeNowPlaying;
+  // The browser animates the page change when the cover flies in from the player bar.
+  const [entrance] = useState(() => (isCoverTransitionRunning() ? '' : 'animate-in fade-in duration-300'));
   const tab = useNowPlayingStore((s) => s.tab);
   const setTab = useNowPlayingStore((s) => s.setTab);
   const coverStyle = useNowPlayingStore((s) => s.coverStyle);
@@ -453,8 +457,9 @@ export const NowPlayingView: React.FC = () => {
   const { togglePlay, playNext, playPrevious, seek, toggleRepeat } = usePlayerStore.getState();
   const openAlbum = useLibraryStore((s) => s.openAlbum);
   const openArtist = useLibraryStore((s) => s.openArtist);
-  const coverUrl = useTrackCoverUrl(track, 600);
   const backdropUrl = useTrackCoverUrl(track, 96);
+  // The thumbnail (usually in memory already) stands in until the full image is read.
+  const coverUrl = useTrackCoverUrl(track, 600) || backdropUrl;
   const accent = useMemo(() => accentPalette(dominantColor), [dominantColor]);
   const quality = useMemo(() => getAudioQualityInfo(track), [track]);
   const specLines = useMemo(() => trackSpecLines(track), [track]);
@@ -468,12 +473,12 @@ export const NowPlayingView: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [close]);
 
-  const goTo = (fn: () => void) => { close(); fn(); };
+  const goTo = (fn: () => void) => { useNowPlayingStore.getState().close(); fn(); };
   const RepeatIcon = repeatMode === 'one' ? Repeat1 : Repeat;
   const iconButton = 'p-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40';
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Đang phát" onScroll={keepUnscrolled} className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-zinc-950 text-white select-none animate-in fade-in duration-300">
+    <div role="dialog" aria-modal="true" aria-label="Đang phát" onScroll={keepUnscrolled} className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-zinc-950 text-white select-none ${entrance}`}>
       {/* Backdrop: Ken Burns cover, drifting colour orbs, light fan, grain */}
       <CinematicBackdrop coverUrl={backdropUrl} color={dominantColor} playing={isPlaying} />
 
@@ -515,13 +520,14 @@ export const NowPlayingView: React.FC = () => {
       <div onScroll={keepUnscrolled} className="relative z-10 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(320px,520px)_1fr] gap-8 xl:gap-16 px-6 lg:px-12 pb-6 pt-4">
         {/* Left: record + controls */}
         <section className="flex flex-col justify-center min-h-0 gap-4 max-w-[520px] w-full mx-auto">
-          <div className="vt-cover-float w-full max-w-[min(460px,46vh)] mx-auto" data-paused={isPlaying ? 'false' : 'true'}>
+          <div data-now-playing-cover className="vt-cover-float w-full max-w-[min(460px,46vh)] mx-auto" data-paused={isPlaying ? 'false' : 'true'}>
             {coverStyle === 'vinyl' ? (
               <Turntable coverUrl={coverUrl} color={dominantColor} playing={isPlaying} hasTrack={Boolean(track)}
                 duration={duration} onSeek={seek} />
             ) : (
-              <div className="aspect-square rounded-3xl overflow-hidden shadow-2xl shadow-black/60 bg-zinc-900 grid place-items-center border border-white/10">
-                {coverUrl ? <img src={coverUrl} alt={track?.album ?? ''} className="w-full h-full object-cover" /> : <Music size={64} className="text-zinc-600" />}
+              <div className="relative aspect-square rounded-3xl overflow-hidden shadow-2xl shadow-black/60 bg-zinc-900 grid place-items-center border border-white/10">
+                <CoverFade src={coverUrl} pending={hasTrackCover(track)} alt={track?.album ?? ''} className="w-full h-full object-cover"
+                  fallback={<Music size={64} className="text-zinc-600" />} />
               </div>
             )}
           </div>

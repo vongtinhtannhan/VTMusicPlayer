@@ -1,3 +1,4 @@
+import { askText } from '../../stores/usePromptStore';
 import React, { useMemo, useRef, useState } from 'react';
 import { beginLoading } from '../../stores/useLoadingTasks';
 import { Download, Headphones, Plus, Power, Save, Search, Trash2, Upload, Wand2, X } from 'lucide-react';
@@ -166,10 +167,10 @@ export const PeqPanel: React.FC = () => {
     }
   };
 
-  const onSave = () => {
-    const name = window.prompt('Tên preset:', presetName ?? '');
-    if (!name?.trim()) return;
-    if (presets[name.trim()] && name.trim() !== presetName && !window.confirm(`Đã có preset "${name.trim()}". Ghi đè?`)) return;
+  const onSave = async () => {
+    const name = await askText({ title: 'Tên preset', initial: presetName ?? '', confirmLabel: 'Lưu' });
+    if (!name) return;
+    if (store().presets[name] && name !== store().presetName && !window.confirm(`Đã có preset "${name}". Ghi đè?`)) return;
     store().savePreset(name);
   };
 

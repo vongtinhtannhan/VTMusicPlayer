@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StarRating } from '../ui/StarRating';
+import { CoverFade } from '../ui/CoverFade';
+import { useSeekBar } from '../ui/useSeekBar';
 import { accentAlpha, accentPalette } from '../../utils/accent';
+import { openNowPlaying } from '../../utils/coverTransition';
+import { pop } from '../../utils/motion';
 import {
   Play,
   Pause,
@@ -37,8 +41,7 @@ import { AudioVisualizer } from '../ui/AudioVisualizer';
 import { LazyAudioSpecsModal } from '../modals/LazyAudioSpecsModal';
 import { AudioOutputModal } from '../modals/AudioOutputModal';
 import { activeAudioOutput, useAudioOutputStore } from '../../stores/useAudioOutputStore';
-import { useTrackCoverUrl } from '../../utils/trackMedia';
-import { useNowPlayingStore } from '../../stores/useNowPlayingStore';
+import { hasTrackCover, useTrackCoverUrl } from '../../utils/trackMedia';
 
 interface PlayerBarProps {
   onToggleQueue: () => void;
@@ -49,23 +52,55 @@ interface PlayerBarProps {
   onOpenRemote?: () => void;
 }
 
+/** Width of the range thumb in index.css. */
+const THUMB_PX = 12;
+
 function PlaybackTimeline({ disabled, accent }: { disabled: boolean; accent: string }) {
   const palette = useMemo(() => accentPalette(accent), [accent]);
-  const currentTime = usePlayerStore((s) => s.currentTime);
-  const duration = usePlayerStore((s) => s.duration);
-  const seek = usePlayerStore((s) => s.seek);
-  const percent = duration > 0 ? Math.min(100, currentTime / duration * 100) : 0;
+  const { shown, duration, fraction, scrubbing, inputProps } = useSeekBar();
+  const abLoop = usePlayerStore((s) => s.abLoop);
+  // Pointer position over the bar: x in px and the time a click there would seek to.
+  const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
+  const onHover = (event: React.PointerEvent<HTMLInputElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+    // The range input maps its value between the centres of its thumb's end positions.
+    const along = (x - THUMB_PX / 2) / Math.max(1, rect.width - THUMB_PX);
+    setHover({ x, time: Math.min(1, Math.max(0, along)) * duration });
+  };
+  const percentAt = (seconds: number) => `${Math.min(100, (seconds / duration) * 100)}%`;
   return (
     <div className="w-full flex items-center gap-3 text-[11px] text-zinc-400 font-mono">
-      <span className="w-10 text-right">{formatTime(currentTime)}</span>
+      <span className={`w-10 text-right ${scrubbing ? 'text-white' : ''}`}>{formatTime(shown)}</span>
       <div className="relative flex-1 flex items-center">
         <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
           <div className="h-full rounded-full origin-left"
-            style={{ transform: `scaleX(${percent / 100})`, background: `linear-gradient(90deg, ${palette.base}, ${palette.light})`, boxShadow: `0 0 10px ${accentAlpha(accent, 0.55)}` }} />
+            style={{ transform: `scaleX(${fraction})`, background: `linear-gradient(90deg, ${palette.base}, ${palette.light})`, boxShadow: `0 0 10px ${accentAlpha(accent, 0.55)}` }} />
         </div>
-        <input type="range" min={0} max={duration || 100} step={0.1} value={currentTime}
-          aria-label="Vị trí phát" onChange={(event) => seek(Number(event.target.value))} disabled={disabled}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed" />
+        {/* Đoạn lặp A–B */}
+        {duration > 0 && abLoop.a !== null && (
+          <>
+            {abLoop.b !== null && (
+              <div aria-hidden className="pointer-events-none absolute h-1 rounded-full bg-amber-300/45"
+                style={{ left: percentAt(abLoop.a), width: percentAt(abLoop.b - abLoop.a) }} />
+            )}
+            {([['A', abLoop.a], ['B', abLoop.b]] as const).map(([label, at]) => at !== null && (
+              <div key={label} aria-hidden data-ab-marker={label} className="pointer-events-none absolute h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-amber-300"
+                style={{ left: percentAt(at) }}>
+                <span className="absolute bottom-full left-1/2 -translate-x-1/2 text-[8px] font-bold leading-none text-amber-300">{label}</span>
+              </div>
+            ))}
+          </>
+        )}
+        {hover && !disabled && duration > 0 && (
+          <div aria-hidden data-seek-tip className="pointer-events-none absolute bottom-3 left-0 z-10" style={{ transform: `translateX(${hover.x}px)` }}>
+            <span className="vt-seek-tip block -translate-x-1/2 rounded-md border border-white/10 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-white shadow-lg">
+              {formatTime(scrubbing ? shown : hover.time)}
+            </span>
+          </div>
+        )}
+        <input {...inputProps} disabled={disabled} onPointerMove={onHover} onPointerLeave={() => setHover(null)}
+          className="absolute inset-x-0 -inset-y-2 h-5 w-full opacity-0 cursor-pointer disabled:cursor-not-allowed" />
       </div>
       <span className="w-10">{formatTime(duration)}</span>
     </div>
@@ -110,17 +145,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const setRating = useLibraryStore((s) => s.setRating);
   // The queue holds copies of tracks, so read the favourite flag from the library (the source of truth).
   const currentTrackId = currentTrack?.id;
-  const currentRating = useLibraryStore((s) => s.tracks.find((t) => t.id === currentTrackId)?.rating ?? 0);
-  const isCurrentFavorite = useLibraryStore((s) => {
-    if (!currentTrackId) return false;
-    return Boolean(s.tracks.find((t) => t.id === currentTrackId)?.isFavorite);
-  });
+  const libraryTrack = useLibraryStore((s) => currentTrackId ? s.tracks.find((t) => t.id === currentTrackId) : undefined);
+  const currentRating = libraryTrack?.rating ?? 0;
+  const isCurrentFavorite = Boolean(libraryTrack?.isFavorite);
   const openAlbum = useLibraryStore((s) => s.openAlbum);
   const openArtist = useLibraryStore((s) => s.openArtist);
   const toggleLyricsView = useLyricsStore((s) => s.toggleLyricsView);
   const isLyricsOpen = useLyricsStore((s) => s.isLyricsOpen);
-  const fetchLyricsForTrack = useLyricsStore((s) => s.fetchLyricsForTrack);
-  const clearLyrics = useLyricsStore((s) => s.clearLyrics);
   const isFloatingLyricOpen = useFloatingLyricStore((s) =>
     window.electronAPI?.toggleDesktopLyricWindow ? s.isExternalWindowOpen : s.isOpen);
   const toggleFloatingLyric = useFloatingLyricStore((s) => s.toggleExternalWindow);
@@ -140,14 +171,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   useEffect(() => {
     initAudioListeners();
   }, [initAudioListeners]);
-
-  useEffect(() => {
-    if (currentTrack && !currentTrack.isLiveStream && currentTrack.source !== 'podcast') {
-      fetchLyricsForTrack(currentTrack);
-    } else {
-      clearLyrics();
-    }
-  }, [currentTrack, fetchLyricsForTrack, clearLyrics]);
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = Number.parseFloat(e.target.value);
@@ -179,9 +202,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       {/* Dynamic Ambient Glow from Dominant Color */}
       <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none">
         <div
-          className="absolute inset-0 opacity-20 blur-3xl transition-all duration-700"
+          className="absolute inset-0 opacity-20 blur-3xl vt-color-follow"
           style={{
-            background: `radial-gradient(circle at 50% 100%, ${dominantColor}, transparent 70%)`,
+            ['--vt-c' as string]: dominantColor,
+            background: 'radial-gradient(circle at 50% 100%, var(--vt-c), transparent 70%)',
           }}
         />
       </div>
@@ -192,24 +216,24 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <>
             <button
               type="button"
-              onClick={() => useNowPlayingStore.getState().open()}
+              onClick={() => openNowPlaying()}
+              data-bar-cover
               title="Mở màn hình Đang phát"
               data-preload="nowPlaying"
               aria-label="Mở màn hình Đang phát"
               className="relative group shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md"
             >
-              {trackCover ? (
-                <img
-                  src={trackCover}
-                  decoding="async"
-                  alt={currentTrack.album}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-900 text-zinc-500">
-                  <Music size={22} />
-                </div>
-              )}
+              <CoverFade
+                src={trackCover}
+                pending={hasTrackCover(currentTrack)}
+                alt={currentTrack.album}
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-900 text-zinc-500">
+                    <Music size={22} />
+                  </div>
+                }
+              />
             </button>
 
             <div className="min-w-0 flex-1">
@@ -303,7 +327,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             )}
             {!currentTrack.isLiveStream && (
               <button
-                onClick={() => void toggleFavorite(currentTrack.id).catch(() => {})}
+                onClick={(e) => {
+                  if (!isCurrentFavorite) pop(e.currentTarget.firstElementChild);
+                  void toggleFavorite(currentTrack.id).catch(() => {});
+                }}
                 className={`p-2 rounded-full transition-colors ${
                   isCurrentFavorite
                     ? 'text-rose-500 hover:text-rose-400'

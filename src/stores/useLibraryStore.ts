@@ -54,6 +54,10 @@ interface LibraryState {
   setSearchQuery: (query: string) => void;
   setSearchScope: (scope: SearchScope) => void;
   setSelectedGenre: (genre: string | null) => void;
+  /** Remove one track; the returned function puts it back (position, playlists, stored audio). */
+  removeTrackWithUndo: (trackId: string) => Promise<() => Promise<void>>;
+  /** Delete a playlist; the returned function puts it back. */
+  deletePlaylistWithUndo: (playlistId: string) => Promise<() => Promise<void>>;
   removeTrack: (trackId: string) => Promise<void>;
   removeTracks: (trackIds: string[]) => Promise<void>;
   removeAlbum: (albumName: string) => Promise<void>;
@@ -77,6 +81,8 @@ export interface ImportBatchOptions {
   totalFiles: number;
   preErrors?: string[];
   scanFingerprints?: ReadonlyMap<string, string>;
+  /** Paths whose folder was just listed without a lyric file for them: no need to look on disk again. */
+  withoutSidecar?: ReadonlySet<string>;
 }
 
 const LAST_PLAYLIST_KEY = 'vt_music_last_playlist';
@@ -371,11 +377,24 @@ function mergeMigratedCovers(
 }
 
 /** Remove stored covers no library track or stats entry still references. */
+/** Covers of removed tracks whose removal can still be undone. */
+const undoableCovers = new Set<string>();
+const UNDO_KEEP_MS = 30_000;
+
+/** Put `id` back between the neighbours it had in `before`, when it is missing from `list`. */
+function reinsertId(list: string[], id: string, before: string[]): string[] {
+  if (list.includes(id)) return list;
+  const previous = before.slice(0, before.indexOf(id)).reverse().find((other) => list.includes(other));
+  const at = previous === undefined ? 0 : list.indexOf(previous) + 1;
+  return [...list.slice(0, at), id, ...list.slice(at)];
+}
+
 function pruneUnusedCovers(): void {
   const referenced = new Set<string>();
   for (const track of useLibraryStore.getState().tracks) if (track.coverId) referenced.add(track.coverId);
   for (const stat of Object.values(useStatsStore.getState().trackMap)) if (stat.coverId) referenced.add(stat.coverId);
   for (const track of useQueueStore.getState().queue) if (track.coverId) referenced.add(track.coverId);
+  for (const coverId of undoableCovers) referenced.add(coverId);
   void CoverStore.prune(referenced);
 }
 
@@ -590,7 +609,7 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
           }
 
           // Automatic sidecar .lrc/.txt file detection next to audio file on local disk (Electron)
-          if (!parsed.localLrcText && parsed.path && window.electronAPI?.readSidecarLyric) {
+          if (!parsed.localLrcText && parsed.path && !options?.withoutSidecar?.has(parsed.path) && window.electronAPI?.readSidecarLyric) {
             try {
               const sidecar = await window.electronAPI.readSidecarLyric(parsed.path);
               if (sidecar?.content) parsed.localLrcText = sidecar.content;
@@ -621,6 +640,7 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
               dateAdded: currentExisting.dateAdded,
               isFavorite: currentExisting.isFavorite,
               favoritedAt: currentExisting.favoritedAt,
+              rating: currentExisting.rating,
               localLrcText: parsed.localLrcText || currentExisting.localLrcText,
             } : {
               ...currentExisting,
@@ -682,7 +702,8 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
         importProgress: null,
         importResult: mergeImportResult(options, previousResult, addedCount, updatedCount, failedCount, importErrors),
       });
-      if (addedCount || updatedCount) await persistLibrary();
+      // Batches of a folder scan already group many files: waiting for the coalescing timer would only add idle time.
+      if (addedCount || updatedCount) await (options ? flushLibrary() : persistLibrary());
     }
 
     return newlyAdded;
@@ -887,6 +908,51 @@ export const useLibraryStore = create<LibraryState>((setStore, getStore) => ({
   setSelectedGenre: (genre: string | null) => setStore({ selectedGenre: genre }),
 
   removeTrack: (trackId) => getStore().removeTracks([trackId]),
+
+  removeTrackWithUndo: async (trackId) => {
+    const { tracks, playlists } = getStore();
+    const index = tracks.findIndex((track) => track.id === trackId);
+    if (index === -1) return async () => {};
+    const removed = tracks[index];
+    const before = playlists.filter((playlist) => playlist.trackIds.includes(trackId))
+      .map((playlist) => [playlist.id, playlist.trackIds] as const);
+    // The Blob stays readable after its record is deleted, as long as it is referenced here.
+    const blob = await AudioStorage.getAudioBlob(trackId);
+    const { coverId } = removed;
+    if (coverId) {
+      undoableCovers.add(coverId);
+      window.setTimeout(() => { undoableCovers.delete(coverId); pruneUnusedCovers(); }, UNDO_KEEP_MS);
+    }
+    await getStore().removeTracks([trackId]);
+    return async () => {
+      const now = getStore();
+      if (now.tracks.some((track) => track.id === trackId)) return;
+      const previousIds = new Map(before);
+      setStore({
+        tracks: [...now.tracks.slice(0, index), removed, ...now.tracks.slice(index)],
+        playlists: now.playlists.map((playlist) => {
+          const ids = previousIds.get(playlist.id);
+          return ids ? { ...playlist, trackIds: reinsertId(playlist.trackIds, trackId, ids) } : playlist;
+        }),
+      });
+      if (blob) await AudioStorage.saveAudioBlob(trackId, blob, removed.path || removed.fileName);
+      await persistLibrary();
+    };
+  },
+
+  deletePlaylistWithUndo: async (playlistId) => {
+    const { playlists } = getStore();
+    const index = playlists.findIndex((playlist) => playlist.id === playlistId);
+    if (index === -1) return async () => {};
+    const removed = playlists[index];
+    await getStore().deletePlaylist(playlistId);
+    return async () => {
+      const now = getStore().playlists;
+      if (now.some((playlist) => playlist.id === playlistId)) return;
+      setStore({ playlists: [...now.slice(0, index), removed, ...now.slice(index)] });
+      await persistLibrary();
+    };
+  },
 
   removeTracks: async (trackIds) => {
     const ids = new Set(trackIds);

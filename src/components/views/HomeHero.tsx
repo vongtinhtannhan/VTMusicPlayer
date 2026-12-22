@@ -3,8 +3,8 @@ import { ChevronRight, Disc3, FolderPlus, ListMusic, ListOrdered, Music, Pause, 
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useQueueStore } from '../../stores/useQueueStore';
-import { useNowPlayingStore } from '../../stores/useNowPlayingStore';
-import { groupArtists } from '../../utils/libraryGroups';
+import { openNowPlaying } from '../../utils/coverTransition';
+import { artistKey, createGroupCache, groupArtists } from '../../utils/libraryGroups';
 import { greetingFor, withAlpha } from '../../utils/turntable';
 import { formatTime, getAudioQualityInfo } from '../../utils/format';
 import { pickAndScanMusicFolder } from '../../utils/fileScanner';
@@ -40,8 +40,8 @@ export function HomeHero({ albumCount }: { albumCount: number }) {
   const currentTrack = useQueueStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const dominantColor = usePlayerStore((s) => s.dominantColor);
-  const openNowPlaying = useNowPlayingStore((s) => s.open);
-  const artistCount = useMemo(() => groupArtists(tracks.filter((t) => t.source === 'local' || t.source === 'subsonic')).length, [tracks]);
+  const [artistsOf] = useState(() => createGroupCache(groupArtists, (track) => artistKey(track.artist)));
+  const artistCount = useMemo(() => artistsOf(tracks.filter((t) => t.source === 'local' || t.source === 'subsonic')).length, [tracks, artistsOf]);
 
   const item: Track | null = currentTrack ?? queue[0] ?? null;
   const waiting = !currentTrack && Boolean(queue[0]);

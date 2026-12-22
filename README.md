@@ -1,8 +1,8 @@
-# 🎵 VT Music Player Pro v1.3.7
+# 🎵 VT Music Player Pro v1.3.9
 
 > **Phần mềm nghe nhạc & Podcasts chất lượng cao trên PC với giao diện hiện đại, kế thừa và hoàn thiện toàn bộ các tính năng từ dự án Aonsoku cùng những tiện ích âm thanh chuyên sâu.**
 
-![Version](https://img.shields.io/badge/version-1.3.7-rose)
+![Version](https://img.shields.io/badge/version-1.3.9-rose)
 ![Framework](https://img.shields.io/badge/React-19-blue)
 ![Desktop](https://img.shields.io/badge/Electron-45-teal)
 ![Styling](https://img.shields.io/badge/Tailwind-v4-cyan)
@@ -71,6 +71,7 @@
 * **Xóa toàn bộ Nghệ sĩ:** Nút thùng rác trên từng thẻ nghệ sĩ trong mục *Nghệ sĩ* (gỡ toàn bộ ca khúc của nghệ sĩ đó).
 * **Hộp thoại xác nhận an toàn ([`ConfirmDeleteModal.tsx`](src/components/modals/ConfirmDeleteModal.tsx)):**
   * Thiết kế sang trọng, cảnh báo rõ ràng.
+  * Xóa một bài lẻ hoặc một playlist thực hiện ngay, kèm nút **Hoàn tác** trong 8 giây.
   * Bảo đảm an toàn tuyệt đối: Chỉ gỡ thông tin trong thư viện ứng dụng, **hoàn toàn không xóa tệp gốc trên máy tính** của người dùng.
 
 ### 8. 🏷️ Chỉnh sửa thông tin bài hát (ID3 Tag Editor)
@@ -87,7 +88,7 @@
 * Tự động ghi nhận lịch sử nghe nhạc (*Scrobble*) khi bạn nghe được >= 50% thời lượng bài hát, lưu lại lịch sử trực quan trong Cài đặt.
 
 ### 12. 🌙 Hẹn giờ tắt nhạc (Sleep Timer) & Chuyển bài mượt mà (Crossfade)
-* **Sleep Timer:** Hẹn giờ dừng nhạc kèm hiệu ứng mờ dần âm lượng (*fade out*) trong 15 giây cuối.
+* **Sleep Timer:** Hẹn giờ dừng nhạc kèm hiệu ứng mờ dần âm lượng (*fade out*) trong 3 giây cuối.
 * **Crossfade:** Chuyển bài mượt mà giữa bài cũ và bài mới (0s - 10s).
 
 ### 13. 💻 Tích hợp sâu vào Windows & Bản Desktop Electron
@@ -99,17 +100,17 @@
 * **Windows MediaSession API:** Phím cứng trên bàn phím & widget âm lượng Windows.
 
 ### 14. 💾 Sao lưu & khôi phục dữ liệu cá nhân
-* **Cài đặt ➔ Thư viện ➔ Sao lưu ra tệp…** lưu playlist, smart playlist, yêu thích, số sao, thẻ đã sửa, lời bài hát đính kèm và cài đặt vào một tệp JSON.
-* **Khôi phục từ tệp…** gộp dữ liệu vào thư viện hiện tại; bài hát được nhận diện theo đường dẫn tệp (hoặc tiêu đề + nghệ sĩ + album + thời lượng), nên hãy thêm lại thư mục nhạc trước khi khôi phục.
+* **Cài đặt ➔ Thư viện ➔ Sao lưu ra tệp…** lưu playlist, smart playlist, yêu thích, số sao (cả bài Subsonic), thẻ đã sửa, lời bài hát đính kèm, kênh podcast và cài đặt (gồm bộ chỉnh âm) vào một tệp JSON.
+* **Khôi phục từ tệp…** gộp dữ liệu vào thư viện hiện tại; bài hát được nhận diện theo đường dẫn tệp (hoặc tiêu đề + nghệ sĩ + album + thời lượng), nên hãy thêm lại thư mục nhạc và đồng bộ Subsonic trước khi khôi phục.
 * Không sao lưu tệp nhạc, ảnh bìa, cấu hình Subsonic/Scrobble (chứa mật khẩu). Thống kê nghe nhạc có mục xuất riêng trong **VT Wrapped**.
 
 ### 15. ⭐ Chấm sao & Smart Playlist tự định nghĩa
 * Chấm 1–5 sao cho từng bài ở danh sách *Bài hát* (di chuột vào dòng) hoặc ở thanh phát nhạc; bấm lại đúng số sao để bỏ chấm.
-* Ở mục *Playlist ➔ Danh sách phát thông minh*, bấm **+** để tạo smart playlist theo điều kiện: số sao, thể loại, năm, nghệ sĩ, album, lượt nghe, yêu thích, chất lượng (Hi-Res/Lossless/nén), ngày thêm, thời lượng; khớp *tất cả* hoặc *bất kỳ*, kèm sắp xếp và giới hạn số bài.
+* Ở mục *Playlist ➔ Danh sách phát thông minh*, bấm **+** để tạo smart playlist theo điều kiện: số sao, thể loại, năm, nghệ sĩ, album, lượt nghe, yêu thích, chất lượng (Hi-Res/Lossless/nén), ngày thêm, thời lượng; khớp *tất cả* hoặc *bất kỳ*, kèm sắp xếp và giới hạn số bài. Kiểu sắp xếp *Ngẫu nhiên* có nút **Xáo lại**.
 
 ### 16. 🔁 Lặp đoạn A–B, Gapless & Tự phát tiếp
-* **A–B:** nút *A–B* ở thanh phát nhạc: bấm lần 1 đặt điểm A, lần 2 đặt điểm B và lặp đoạn, lần 3 tắt. Tự xóa khi đổi bài.
-* **Phát liền mạch (Gapless)** *(Cài đặt ➔ Chung, mặc định tắt)*: nối bài kế tiếp ngay trước khi bài hiện tại hết bằng chồng âm rất ngắn (~0,25 giây), cả khi crossfade tắt hoặc bị bỏ qua cho bài liền nhau cùng album. Không áp dụng cho chế độ Exclusive, radio, podcast.
+* **A–B:** nút *A–B* ở thanh phát nhạc: bấm lần 1 đặt điểm A, lần 2 đặt điểm B và lặp đoạn, lần 3 tắt. Hai điểm và đoạn lặp hiện trên thanh thời gian. Tự xóa khi đổi bài.
+* **Phát liền mạch (Gapless)** *(Cài đặt ➔ Chung, mặc định tắt)*: nạp sẵn bài kế tiếp và cho phát ngay khi bài hiện tại hết, không cắt phần đuôi (điểm nối có thể lệch vài chục mili giây), cả khi crossfade tắt hoặc bị bỏ qua cho bài liền nhau cùng album. Không áp dụng cho chế độ Exclusive, radio, podcast.
 * **Tự phát tiếp** *(Cài đặt ➔ Chung, mặc định tắt)*: hết hàng đợi thì chọn bài liên quan trong thư viện (cùng nghệ sĩ/thể loại, ưu tiên nhiều sao), chỉ dùng dữ liệu cục bộ.
 
 ### 17. 🏷️ Sửa thẻ hàng loạt

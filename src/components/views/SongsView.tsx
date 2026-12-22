@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useState, useRef } from 'react';
+import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useMemo, useState, useRef } from 'react';
 import { LoadingFallback } from '../ui/LoadingStatus';
 import { StarRating } from '../ui/StarRating';
 import {
@@ -18,6 +18,8 @@ import {
 import { useLibraryStore, type SearchScope } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useQueueStore } from '../../stores/useQueueStore';
+import { offerUndo } from '../../stores/useToastStore';
+import { pop } from '../../utils/motion';
 
 import type { Track } from '../../types';
 import {
@@ -59,19 +61,270 @@ function scopedKey(row: SearchRow, field: number): SearchKey {
   return key;
 }
 
+// Kept outside the view: rebuilding these on every visit froze large libraries for a moment.
+const searchIndex = createSearchIndex<Track>((t) => [
+  trackDisplayTitle(t), t.artist, t.album, t.genre, t.fileName,
+]);
+const tracksById = new WeakMap<readonly Track[], Map<string, Track>>();
+function trackMap(tracks: readonly Track[]): Map<string, Track> {
+  let map = tracksById.get(tracks);
+  if (!map) tracksById.set(tracks, map = new Map(tracks.map((t) => [t.id, t])));
+  return map;
+}
+const sortedByTitle = new WeakMap<readonly SearchRow[], readonly SearchRow[]>();
+function sortRows(rows: readonly SearchRow[]): readonly SearchRow[] {
+  let sorted = sortedByTitle.get(rows);
+  if (!sorted) sortedByTitle.set(rows, sorted = [...rows].sort((a, b) => compareVi(a.sortTitle, b.sortTitle)));
+  return sorted;
+}
+
+const WARM_SLICE = 500;
+/** Index the library in small idle slices, so the first visit does not have to. */
+export function warmSongIndex(): () => void {
+  let handle = 0;
+  let source: readonly Track[] | undefined;
+  let at = 0;
+  const step = () => {
+    handle = 0;
+    const { tracks } = useLibraryStore.getState();
+    if (tracks !== source) { source = tracks; at = 0; }
+    searchIndex.warm(tracks.slice(at, at + WARM_SLICE));
+    at += WARM_SLICE;
+    if (at < tracks.length) schedule();
+  };
+  const schedule = () => { handle ||= requestIdleCallback(step); };
+  schedule();
+  return () => { if (handle) cancelIdleCallback(handle); };
+}
+
+/** Holds the place of an icon that is still invisible. */
+const ICON_SPACE = <span aria-hidden="true" className="block h-3.5 w-3.5" />;
+
+interface SongRowProps {
+  track: Track;
+  index: number;
+  isCurrent: boolean;
+  isPlaying: boolean;
+  onPlay: (track: Track, index: number) => void;
+  onInspect: (track: Track) => void;
+  onEdit: (track: Track) => void;
+}
+
+/**
+ * One row, re-rendered only when its own song changes. Icons that show on hover or keyboard focus
+ * are drawn on the first of those: creating them for every row made fast scrolling stutter. Their
+ * buttons are always there, so keyboard and screen reader use does not change.
+ */
+const SongRow = memo<SongRowProps>(({ track, index, isCurrent, isPlaying, onPlay, onInspect, onEdit }) => {
+  const [revealed, setRevealed] = useState(false);
+  const reveal = () => setRevealed(true);
+  const { openArtist, openAlbum, setRating, toggleFavorite, removeTrackWithUndo } = useLibraryStore.getState();
+  const quality = getAudioQualityInfo(track);
+  return (
+    <div
+      onDoubleClick={() => onPlay(track, index)}
+      onMouseEnter={reveal}
+      onFocus={reveal}
+      style={{ top: `${index * 68}px`, height: '64px' }}
+      className={`songs-row absolute left-0 right-0 grid grid-cols-[40px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(160px,1.4fr)_75px_105px] gap-4 items-center px-4 py-2 rounded-xl text-xs transition-all duration-150 group ${
+        isCurrent
+          ? 'bg-rose-500/10 text-white font-medium border border-rose-500/20 shadow-sm'
+          : 'hover:bg-white/5 text-zinc-300'
+      }`}
+    >
+      {/* Track Number / Play state icon */}
+      <div className="text-center font-mono text-zinc-500 flex items-center justify-center">
+        <span className="group-hover:hidden">
+          {isPlaying ? (
+            <span aria-label="Đang phát" role="img" className="flex h-3 items-end gap-0.5 text-rose-400">
+              {[0, 0.3, 0.6].map((delay) => (
+                <i key={delay} className="vt-mini-bar block h-full w-0.5 rounded-full bg-current" style={{ animationDelay: `${delay}s` }} />
+              ))}
+            </span>
+          ) : (
+            index + 1
+          )}
+        </span>
+        <button
+          onClick={() => onPlay(track, index)}
+          className="hidden group-hover:flex group-focus-within:flex items-center justify-center text-white"
+          aria-label={`Phát ${track.title}`}
+        >
+          {!revealed ? null : isPlaying ? (
+            <Pause size={14} className="fill-current" />
+          ) : (
+            <Play size={14} className="fill-current ml-0.5" />
+          )}
+        </button>
+      </div>
+
+      {/* Title & Artist & Album Cover */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 border border-white/5 shrink-0">
+          <TrackCover
+            track={track}
+            size={96}
+            alt={track.album}
+            className="w-full h-full object-cover"
+            fallback={
+              <div className="w-full h-full flex items-center justify-center text-zinc-600 bg-zinc-900">
+                <Music size={16} />
+              </div>
+            }
+          />
+        </div>
+        <div className="min-w-0">
+          <p
+            className={`truncate font-semibold ${
+              isCurrent ? 'text-rose-400' : 'text-white'
+            }`}
+          >
+            {trackDisplayTitle(track)}
+          </p>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                openArtist(track.artist);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="text-[11px] text-zinc-400 truncate hover:text-white hover:underline text-left min-w-0"
+              title={`Xem nghệ sĩ ${track.artist}`}
+            >
+              {track.artist}
+            </button>
+            {track.source === 'local' && (
+              <StarRating
+                rating={track.rating}
+                size={10}
+                label={track.title}
+                bare={!revealed && !track.rating}
+                onChange={(value) => void setRating(track.id, value).catch(() => {})}
+                className={`shrink-0 ml-1 ${track.rating ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+              />
+            )}
+            {track.source === 'subsonic' && (
+              <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
+                Navidrome
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Album */}
+      <div className="songs-album truncate text-zinc-400 text-xs min-w-0">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            openAlbum(track.album);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="truncate max-w-full hover:text-white hover:underline text-left"
+          title={`Mở album ${track.album}`}
+        >
+          {track.album}
+        </button>
+      </div>
+
+      {/* Audio Quality & Technical Specs */}
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          onInspect(track);
+        }}
+        className="songs-quality flex items-center gap-2 cursor-pointer group/specCol truncate"
+        title={formatAudioSummary(track) || 'Bấm để xem chi tiết thông số'}
+      >
+        <span
+          className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border shrink-0 transition-transform group-hover/specCol:scale-105 ${quality.colorClass}`}
+        >
+          {quality.badge}
+        </span>
+        <div className="min-w-0 text-[11px] font-mono text-zinc-400 group-hover/specCol:text-zinc-200 transition-colors truncate">
+          <span>
+            {track.format || 'AUD'}
+            {track.sampleRate ? ` • ${formatSampleRate(track.sampleRate)}` : ''}
+            {track.size ? ` • ${formatFileSize(track.size)}` : ''}
+          </span>
+        </div>
+      </div>
+
+      {/* Duration */}
+      <div className="songs-duration text-right font-mono text-zinc-400 text-xs">
+        {formatTime(track.duration)}
+      </div>
+
+      {/* Actions: Inspect Specs, Edit Tag, Favorite */}
+      <div className="songs-actions flex items-center justify-center gap-1.5">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onInspect(track);
+          }}
+          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-white transition-opacity"
+          title="Xem thông số kỹ thuật âm thanh"
+          aria-label={`Xem thông số âm thanh: ${track.title}`}
+        >
+          {revealed ? <Info size={14} /> : ICON_SPACE}
+        </button>
+
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(track);
+          }}
+          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-white transition-opacity"
+          title="Chỉnh sửa thông tin thẻ ID3"
+          aria-label={`Chỉnh sửa thông tin: ${track.title}`}
+        >
+          {revealed ? <Edit3 size={14} /> : ICON_SPACE}
+        </button>
+
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!track.isFavorite) pop(e.currentTarget.firstElementChild);
+            void toggleFavorite(track.id).catch(() => {});
+          }}
+          className={`transition-colors p-1 ${
+            track.isFavorite
+              ? 'text-rose-500'
+              : 'text-zinc-600 hover:text-zinc-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+          }`}
+          title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+          aria-label={track.isFavorite ? `Bỏ yêu thích ${track.title}` : `Yêu thích ${track.title}`}
+        >
+          {revealed || track.isFavorite ? <Heart size={14} className={track.isFavorite ? 'fill-current' : ''} /> : ICON_SPACE}
+        </button>
+
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            void removeTrackWithUndo(track.id)
+              .then((undo) => offerUndo('Đã xóa khỏi thư viện', `"${trackDisplayTitle(track)}" – tệp nhạc trên máy không bị xóa.`, undo))
+              .catch(() => {});
+          }}
+          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition-opacity"
+          title="Xóa bài hát khỏi thư viện"
+          aria-label={`Xóa ${track.title} khỏi thư viện`}
+        >
+          {revealed ? <Trash2 size={14} /> : ICON_SPACE}
+        </button>
+      </div>
+    </div>
+  );
+});
+SongRow.displayName = 'SongRow';
+
 export const SongsView: React.FC = () => {
   const tracks = useLibraryStore((s) => s.tracks);
   const searchQuery = useLibraryStore((s) => s.searchQuery);
   const searchScope = useLibraryStore((s) => s.searchScope);
   const selectedGenre = useLibraryStore((s) => s.selectedGenre);
-  const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
-  const setRating = useLibraryStore((s) => s.setRating);
   const importFiles = useLibraryStore((s) => s.importFiles);
   const importResult = useLibraryStore((s) => s.importResult);
   const clearImportResult = useLibraryStore((s) => s.clearImportResult);
-  const removeTrack = useLibraryStore((s) => s.removeTrack);
-  const openAlbum = useLibraryStore((s) => s.openAlbum);
-  const openArtist = useLibraryStore((s) => s.openArtist);
 
   const currentTrack = useQueueStore((s) => s.currentTrack);
   const setQueue = useQueueStore((s) => s.setQueue);
@@ -95,11 +348,8 @@ export const SongsView: React.FC = () => {
     try { localStorage.setItem('vt-songs-sort', mode); } catch { /* ignore */ }
   };
 
-  const [searchIndex] = useState(() => createSearchIndex<Track>((t) => [
-    trackDisplayTitle(t), t.artist, t.album, t.genre, t.fileName,
-  ]));
-  const searchRows = useMemo(() => searchIndex.update(tracks), [tracks, searchIndex]);
-  const trackById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const searchRows = useMemo(() => searchIndex.update(tracks), [tracks]);
+  const trackById = trackMap(tracks);
   const deferredQuery = useDeferredValue(searchQuery);
   const matchedRows = useMemo(() => {
     const parsed = parseQuery(deferredQuery);
@@ -112,7 +362,7 @@ export const SongsView: React.FC = () => {
   }, [searchRows, deferredQuery, selectedGenre, searchScope]);
 
   const filteredRows = useMemo(() => sortMode !== 'title' ? matchedRows
-    : [...matchedRows].sort((a, b) => compareVi(a.sortTitle, b.sortTitle)), [matchedRows, sortMode]);
+    : sortRows(matchedRows), [matchedRows, sortMode]);
   const filteredTracks = useMemo(() => filteredRows.map((row) => trackById.get(row.id)!), [filteredRows, trackById]);
   const visibleRange = useVirtualRange(scrollContainerRef, rowsRef, filteredRows.length, 68, 8, true, filteredRows);
 
@@ -165,6 +415,11 @@ export const SongsView: React.FC = () => {
       await playTrack(track);
     }
   };
+
+  // Rows keep one stable callback, which always runs the latest handler.
+  const latestPlay = useRef(handlePlaySong);
+  useEffect(() => { latestPlay.current = handlePlaySong; });
+  const playRow = useCallback((track: Track, index: number) => { void latestPlay.current(track, index); }, []);
 
   const handlePickFolder = async () => {
     if (window.electronAPI?.selectMusicFolder) {
@@ -349,194 +604,17 @@ export const SongsView: React.FC = () => {
             {filteredTracks.slice(visibleRange.start, visibleRange.end).map((track, offset) => {
               const idx = visibleRange.start + offset;
               const isCurrent = currentTrack?.id === track.id;
-              const quality = getAudioQualityInfo(track);
               return (
-                <div
+                <SongRow
                   key={track.id}
-                  onDoubleClick={() => handlePlaySong(track, idx)}
-                  style={{ top: `${idx * 68}px`, height: '64px' }}
-                  className={`songs-row absolute left-0 right-0 grid grid-cols-[40px_minmax(180px,2fr)_minmax(110px,1fr)_minmax(160px,1.4fr)_75px_105px] gap-4 items-center px-4 py-2 rounded-xl text-xs transition-all duration-150 group ${
-                    isCurrent
-                      ? 'bg-rose-500/10 text-white font-medium border border-rose-500/20 shadow-sm'
-                      : 'hover:bg-white/5 text-zinc-300'
-                  }`}
-                >
-                  {/* Track Number / Play state icon */}
-                  <div className="text-center font-mono text-zinc-500 flex items-center justify-center">
-                    <span className="group-hover:hidden">
-                      {isCurrent && isPlaying ? (
-                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse block" />
-                      ) : (
-                        idx + 1
-                      )}
-                    </span>
-                    <button
-                      onClick={() => handlePlaySong(track, idx)}
-                      className="hidden group-hover:flex group-focus-within:flex items-center justify-center text-white"
-                      aria-label={`Phát ${track.title}`}
-                    >
-                      {isCurrent && isPlaying ? (
-                        <Pause size={14} className="fill-current" />
-                      ) : (
-                        <Play size={14} className="fill-current ml-0.5" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Title & Artist & Album Cover */}
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 border border-white/5 shrink-0">
-                      <TrackCover
-                        track={track}
-                        size={96}
-                        alt={track.album}
-                        className="w-full h-full object-cover"
-                        fallback={
-                          <div className="w-full h-full flex items-center justify-center text-zinc-600 bg-zinc-900">
-                            <Music size={16} />
-                          </div>
-                        }
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p
-                        className={`truncate font-semibold ${
-                          isCurrent ? 'text-rose-400' : 'text-white'
-                        }`}
-                      >
-                        {trackDisplayTitle(track)}
-                      </p>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openArtist(track.artist);
-                          }}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                          className="text-[11px] text-zinc-400 truncate hover:text-white hover:underline text-left min-w-0"
-                          title={`Xem nghệ sĩ ${track.artist}`}
-                        >
-                          {track.artist}
-                        </button>
-                        {track.source === 'local' && (
-                          <StarRating
-                            rating={track.rating}
-                            size={10}
-                            label={track.title}
-                            onChange={(value) => void setRating(track.id, value).catch(() => {})}
-                            className={`shrink-0 ml-1 ${track.rating ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
-                          />
-                        )}
-                        {track.source === 'subsonic' && (
-                          <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
-                            Navidrome
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Album */}
-                  <div className="songs-album truncate text-zinc-400 text-xs min-w-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openAlbum(track.album);
-                      }}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                      className="truncate max-w-full hover:text-white hover:underline text-left"
-                      title={`Mở album ${track.album}`}
-                    >
-                      {track.album}
-                    </button>
-                  </div>
-
-                  {/* Audio Quality & Technical Specs */}
-                  <div
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setInspectingTrack(track);
-                    }}
-                    className="songs-quality flex items-center gap-2 cursor-pointer group/specCol truncate"
-                    title={formatAudioSummary(track) || 'Bấm để xem chi tiết thông số'}
-                  >
-                    <span
-                      className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full border shrink-0 transition-transform group-hover/specCol:scale-105 ${quality.colorClass}`}
-                    >
-                      {quality.badge}
-                    </span>
-                    <div className="min-w-0 text-[11px] font-mono text-zinc-400 group-hover/specCol:text-zinc-200 transition-colors truncate">
-                      <span>
-                        {track.format || 'AUD'}
-                        {track.sampleRate ? ` • ${formatSampleRate(track.sampleRate)}` : ''}
-                        {track.size ? ` • ${formatFileSize(track.size)}` : ''}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Duration */}
-                  <div className="songs-duration text-right font-mono text-zinc-400 text-xs">
-                    {formatTime(track.duration)}
-                  </div>
-
-                  {/* Actions: Inspect Specs, Edit Tag, Favorite */}
-                  <div className="songs-actions flex items-center justify-center gap-1.5">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setInspectingTrack(track);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-white transition-opacity"
-                      title="Xem thông số kỹ thuật âm thanh"
-                      aria-label={`Xem thông số âm thanh: ${track.title}`}
-                    >
-                      <Info size={14} />
-                    </button>
-
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingTrack(track);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-white transition-opacity"
-                      title="Chỉnh sửa thông tin thẻ ID3"
-                      aria-label={`Chỉnh sửa thông tin: ${track.title}`}
-                    >
-                      <Edit3 size={14} />
-                    </button>
-
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void toggleFavorite(track.id).catch(() => {});
-                      }}
-                      className={`transition-colors p-1 ${
-                        track.isFavorite
-                          ? 'text-rose-500'
-                          : 'text-zinc-600 hover:text-zinc-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                      }`}
-                      title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
-                      aria-label={track.isFavorite ? `Bỏ yêu thích ${track.title}` : `Yêu thích ${track.title}`}
-                    >
-                      <Heart
-                        size={14}
-                        className={track.isFavorite ? 'fill-current' : ''}
-                      />
-                    </button>
-
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void removeTrack(track.id).catch(() => {});
-                      }}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition-opacity"
-                      title="Xóa bài hát khỏi thư viện"
-                      aria-label={`Xóa ${track.title} khỏi thư viện`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
+                  track={track}
+                  index={idx}
+                  isCurrent={isCurrent}
+                  isPlaying={isCurrent && isPlaying}
+                  onPlay={playRow}
+                  onInspect={setInspectingTrack}
+                  onEdit={setEditingTrack}
+                />
               );
             })}
           </div>

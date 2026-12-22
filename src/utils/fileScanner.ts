@@ -19,6 +19,9 @@ export function isMusicPathInside(folder: string, filePath: string): boolean {
   return normalizeMusicPath(filePath).startsWith(prefix);
 }
 
+/** Metadata requests in flight during a scan. The worker parses one file at a time and queues up to 16. */
+const NATIVE_READS = 4;
+
 type ImportScannedFiles = (files: Array<File | ScannedAudio>, options: ImportBatchOptions) => Promise<unknown>;
 
 /**
@@ -120,9 +123,11 @@ export async function importScannedMusic(
   const allAudio = scannedList.filter((f) => f.isAudio);
   const lyricList = scannedList.filter((f) => f.isLyric && f.size <= 1_000_000);
 
+  // Same rule as the main process: letter case and spaces around the name do not matter.
   const normalizeSidecarKey = (filePath: string) => filePath
     .replace(/\\/g, '/')
     .replace(/\.[^/.]+$/, '')
+    .replace(/\/\s+(?=[^/]*$)/, '/')
     .trim()
     .toLowerCase();
   const pathExtension = (fileName: string) => fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
@@ -172,46 +177,54 @@ export async function importScannedMusic(
   }
 
   const sessionId = `folder_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  let offset = 0;
-  for (const [batchIndex, audioBatch] of batches.entries()) {
+  const prepare = async (audioBatch: typeof audioList) => {
     const batchItems = new Set(audioBatch);
     for (const audio of audioBatch) {
       const sidecar = lyricsByAudioPath.get(normalizeSidecarKey(audio.path));
       if (sidecar) batchItems.add(sidecar);
     }
-    const convertedFiles: Array<File | ScannedAudio> = [];
+    const items = [...batchItems];
+    const converted = new Array<File | ScannedAudio | undefined>(items.length);
     const preErrors: string[] = [];
     const verifiedSizes = new Set<string>();
 
-    for (const item of batchItems) {
+    const readItem = async (item: (typeof scannedList)[number], index: number) => {
       try {
         if (item.isAudio && useNative && readMetadata) {
           const native = await readMetadata(item.path, token);
           if (!native) {
             preErrors.push(`${item.name}: Không đọc được thông tin âm thanh từ đĩa.`);
-            continue;
+            return;
           }
-          convertedFiles.push({ name: item.name, path: item.path, size: native.size, native });
+          converted[index] = { name: item.name, path: item.path, size: native.size, native };
           if (native.size === item.size && native.mtimeMs === item.mtimeMs && native.ctimeMs === item.ctimeMs) {
             verifiedSizes.add(item.path);
           }
-          continue;
+          return;
         }
         const buffer = await readFileBuffer(item.path);
         if (!buffer) {
           if (item.isAudio) preErrors.push(`${item.name}: Không đọc được tệp từ đĩa.`);
-          continue;
+          return;
         }
         const mime = item.isLyric ? 'text/plain' : getStandardMimeType(item.name);
         const file = new File([buffer], item.name, { type: mime });
         Object.defineProperty(file, 'path', { value: item.path, writable: false });
-        convertedFiles.push(file);
+        converted[index] = file;
         if (buffer.byteLength === item.size) verifiedSizes.add(item.path);
       } catch (e) {
         console.warn('Failed to read selected file:', item.path, e);
         if (item.isAudio) preErrors.push(`${item.name}: Không đọc được tệp từ đĩa.`);
       }
-    }
+    };
+    // Overlapping requests keep the metadata worker busy; whole files are read one at a time.
+    let nextItem = 0;
+    await Promise.all(Array.from({ length: useNative ? NATIVE_READS : 1 }, async () => {
+      while (nextItem < items.length) {
+        const index = nextItem++;
+        await readItem(items[index], index);
+      }
+    }));
 
     const scanFingerprints = new Map<string, string>();
     for (const audio of audioBatch) {
@@ -221,7 +234,23 @@ export async function importScannedMusic(
         scanFingerprints.set(audio.path, fingerprint);
       }
     }
-    await importFiles(convertedFiles, {
+    const withoutSidecar = new Set(audioBatch.flatMap((audio) => {
+      const key = normalizeSidecarKey(audio.path);
+      return lyricsByAudioPath.has(key) || unreliableLyrics.has(key) ? [] : [audio.path];
+    }));
+    const files = converted.filter((file) => file !== undefined);
+    return { files, preErrors, scanFingerprints, withoutSidecar };
+  };
+
+  let offset = 0;
+  let upcoming: ReturnType<typeof prepare> | undefined;
+  for (const [batchIndex, audioBatch] of batches.entries()) {
+    const { files, preErrors, scanFingerprints, withoutSidecar } = await (upcoming ?? prepare(audioBatch));
+    // Read the next batch while this one is saved. Tags only: two batches of whole files would double the memory held.
+    const following = batches[batchIndex + 1];
+    upcoming = useNative && following ? prepare(following) : undefined;
+    upcoming?.catch(() => undefined);
+    await importFiles(files, {
       sessionId,
       batchIndex,
       batchCount: batches.length,
@@ -229,6 +258,7 @@ export async function importScannedMusic(
       totalFiles: audioList.length,
       preErrors,
       scanFingerprints,
+      withoutSidecar,
     });
     offset += audioBatch.length;
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

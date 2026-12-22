@@ -1,9 +1,11 @@
+import { Presence } from './components/ui/Presence';
 import { ToastHost } from './components/ui/ToastHost';
+import { TextPromptHost } from './components/modals/TextPromptHost';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { PlayerBar } from './components/layout/PlayerBar';
-import { SongsView } from './components/views/SongsView';
+import { SongsView, warmSongIndex } from './components/views/SongsView';
 import { LibraryManagerView } from './components/views/LibraryManagerView';
 import { FloatingLyricBar } from './components/views/FloatingLyricBar';
 import { LoadingActivity } from './components/layout/LoadingActivity';
@@ -69,6 +71,7 @@ import { restoreSession, flushSession } from './services/sessionPersistence';
 import { readPrefs, usePrefsStore } from './stores/usePrefsStore';
 import { monitorAudioOutputs, refreshAudioOutputs } from './stores/useAudioOutputStore';
 import { lineProgress } from './services/lyrics/parsers';
+import type { Track } from './types';
 
 /** Window title; matches <title> in index.html. */
 const APP_TITLE = 'VT Music Player';
@@ -109,7 +112,37 @@ const DesktopLyricSync: React.FC = () => {
   return isOpen ? <DesktopLyricFrameSync /> : null;
 };
 
+/** Loads the lyrics of the playing track, in the full window and in the mini player alike. */
+function followTrackLyrics(): () => void {
+  let loaded: string | undefined;
+  const sync = (track: Track | null) => {
+    // Only what the lookup uses: metadata enrichment of the playing track must not start it again.
+    const key = track ? JSON.stringify([track.id, track.title, track.artist, track.album, track.duration,
+      track.localLrcText, track.path, track.source, track.isLiveStream]) : '';
+    if (key === loaded) return;
+    loaded = key;
+    const { fetchLyricsForTrack, clearLyrics } = useLyricsStore.getState();
+    if (track && !track.isLiveStream && track.source !== 'podcast') void fetchLyricsForTrack(track);
+    else clearLyrics();
+  };
+  sync(useQueueStore.getState().currentTrack);
+  return useQueueStore.subscribe((state) => sync(state.currentTrack));
+}
+
+/** CSS holds the ambient motion still while another window is in front. */
+function markWindowActivity(): () => void {
+  const mark = () => { document.documentElement.dataset.window = document.hasFocus() ? 'active' : 'inactive'; };
+  window.addEventListener('focus', mark);
+  window.addEventListener('blur', mark);
+  return () => {
+    window.removeEventListener('focus', mark);
+    window.removeEventListener('blur', mark);
+  };
+}
+
 export const App: React.FC = () => {
+  useEffect(followTrackLyrics, []);
+  useEffect(markWindowActivity, []);
   useEffect(monitorAudioOutputs, []);
   // The output label shows which device is playing; re-read it shortly after playback starts.
   useEffect(() => usePlayerStore.subscribe((state, previous) => {
@@ -145,7 +178,7 @@ export const App: React.FC = () => {
   const playNext = usePlayerStore((s) => s.playNext);
   const playPrevious = usePlayerStore((s) => s.playPrevious);
   const seek = usePlayerStore((s) => s.seek);
-  const setVolume = usePlayerStore((s) => s.setVolume);
+  const nudgeVolume = usePlayerStore((s) => s.nudgeVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const isMiniPlayer = usePlayerStore((s) => s.isMiniPlayer);
   const miniTrackTitle = useQueueStore((s) => s.currentTrack?.title?.trim() || '');
@@ -179,6 +212,7 @@ export const App: React.FC = () => {
       initLibrary(), initSubsonic(), initEqualizer(), initPodcasts(), initFloatingLyric(),
       initAudioEffects(), initPeq(), initStats(), useLyricsStore.getState().initLyricsSettings(),
     ]).then(() => restoreSession()).finally(done).then(() => {
+      warmSongIndex();
       // Quietly look for new podcast episodes once the app is usable.
       if (readPrefs().podcastAutoRefresh) void usePodcastStore.getState().refreshAllChannels(true);
     });
@@ -207,12 +241,12 @@ export const App: React.FC = () => {
         if (action === 'next') playNext();
         if (action === 'prev') playPrevious();
         if (action === 'next-mini') toggleMiniPlayer(true);
-        if (action === 'volume-up') setVolume(Math.min(1, usePlayerStore.getState().volume + 0.05));
-        if (action === 'volume-down') setVolume(Math.max(0, usePlayerStore.getState().volume - 0.05));
+        if (action === 'volume-up') nudgeVolume(0.05);
+        if (action === 'volume-down') nudgeVolume(-0.05);
         if (action === 'toggle-mute') toggleMute();
       });
     }
-  }, [togglePlay, playNext, playPrevious, toggleMiniPlayer, setVolume, toggleMute]);
+  }, [togglePlay, playNext, playPrevious, toggleMiniPlayer, nudgeVolume, toggleMute]);
 
   // Listen for desktop lyric status changes
   useEffect(() => {
@@ -273,11 +307,11 @@ export const App: React.FC = () => {
           break;
         case 'ArrowUp':
           e.preventDefault();
-          setVolume(Math.min(1, usePlayerStore.getState().volume + 0.05));
+          nudgeVolume(0.05);
           break;
         case 'ArrowDown':
           e.preventDefault();
-          setVolume(Math.max(0, usePlayerStore.getState().volume - 0.05));
+          nudgeVolume(-0.05);
           break;
         case 'KeyM':
           e.preventDefault();
@@ -370,7 +404,7 @@ export const App: React.FC = () => {
     playNext,
     playPrevious,
     seek,
-    setVolume,
+    nudgeVolume,
     toggleMute,
     toggleLyricsView,
     toggleMiniPlayer,
@@ -385,7 +419,7 @@ export const App: React.FC = () => {
 
     const syncDialogFocus = () => {
       const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'))
-        .filter((dialog) => dialog.getClientRects().length > 0)
+        .filter((dialog) => dialog.getClientRects().length > 0 && !dialog.closest('[inert]'))
         .sort((a, b) => {
           const zA = Number.parseInt(getComputedStyle(a).zIndex, 10) || 0;
           const zB = Number.parseInt(getComputedStyle(b).zIndex, 10) || 0;
@@ -407,7 +441,7 @@ export const App: React.FC = () => {
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
       )).filter((element) => element.getClientRects().length > 0);
       const focusable = getFocusable();
-      (focusable[0] || dialog).focus({ preventScroll: true });
+      if (!dialog.contains(document.activeElement)) (focusable[0] || dialog).focus({ preventScroll: true });
 
       activeTrap = (event: KeyboardEvent) => {
         if (event.key !== 'Tab') return;
@@ -438,7 +472,8 @@ export const App: React.FC = () => {
     let frame = 0;
     const observer = new MutationObserver((records) => {
       if (frame) return;
-      const relevant = records.some((record) =>
+      // 'inert' is how a dialog that is playing its exit animation gives the focus back.
+      const relevant = records.some((record) => record.type === 'attributes' ||
         Array.prototype.some.call(record.addedNodes, touchesDialog) ||
         Array.prototype.some.call(record.removedNodes, touchesDialog));
       if (!relevant) return;
@@ -447,7 +482,7 @@ export const App: React.FC = () => {
         syncDialogFocus();
       });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['inert'] });
     syncDialogFocus();
     return () => {
       observer.disconnect();
@@ -475,11 +510,11 @@ export const App: React.FC = () => {
           <MiniPlayerView onOpenEqualizer={() => setIsEqualizerOpen(true)} />
         </Suspense>
         <FloatingLyricBar />
-        {isEqualizerOpen && (
-          <Suspense fallback={<LoadingFallback label="Đang mở bộ chỉnh âm…" />}>
-            <EqualizerModal isOpen onClose={() => setIsEqualizerOpen(false)} />
-          </Suspense>
-        )}
+        <Suspense fallback={<LoadingFallback label="Đang mở bộ chỉnh âm…" />}>
+          <Presence open={isEqualizerOpen}><EqualizerModal isOpen onClose={() => setIsEqualizerOpen(false)} /></Presence>
+        </Suspense>
+        <TextPromptHost />
+        <ToastHost compact />
       </div>
     );
   }
@@ -499,11 +534,12 @@ export const App: React.FC = () => {
       <LoadingActivity />
       {/* Dynamic Ambient Aurora Background Glow */}
       <div
-        className="absolute inset-0 pointer-events-none transition-all duration-1000 ease-out z-0 opacity-20 vt-aurora"
+        className="absolute inset-0 pointer-events-none z-0 opacity-20 vt-aurora vt-color-follow"
         style={{
+          ['--vt-c' as string]: dominantColor || '#f43f5e',
           background: `
-            radial-gradient(ellipse 65% 45% at 85% 10%, ${dominantColor || '#f43f5e'} 0%, transparent 70%),
-            radial-gradient(ellipse 55% 40% at 15% 90%, ${dominantColor || '#6366f1'} 0%, transparent 65%)
+            radial-gradient(ellipse 65% 45% at 85% 10%, var(--vt-c) 0%, transparent 70%),
+            radial-gradient(ellipse 55% 40% at 15% 90%, var(--vt-c) 0%, transparent 65%)
           `,
         }}
       />
@@ -559,9 +595,9 @@ export const App: React.FC = () => {
         />
       </div>
 
-      {/* Dialogs and overlays are mounted only while open, so their code loads on demand. */}
+      {/* Dialogs and overlays are mounted only while open (plus their exit animation), so their code loads on demand. */}
       <Suspense fallback={<LoadingFallback label={isQueueOpen ? 'Đang mở hàng chờ…' : 'Đang mở bảng điều khiển…'} />}>
-        {isQueueOpen && <QueueDrawer isOpen onClose={() => setIsQueueOpen(false)} />}
+        <Presence open={isQueueOpen}><QueueDrawer isOpen onClose={() => setIsQueueOpen(false)} /></Presence>
 
         {/* Now Playing: record + lyrics / queue */}
         {isNowPlayingOpen && <NowPlayingView />}
@@ -569,13 +605,13 @@ export const App: React.FC = () => {
         {/* Apple Music Style Synced Lyrics Overlay */}
         {isLyricsOpen && <LyricsView />}
 
-        {isVisualizerOpen && <AmbientVisualizerView isOpen onClose={() => setIsVisualizerOpen(false)} />}
-        {isEqualizerOpen && <EqualizerModal isOpen onClose={() => setIsEqualizerOpen(false)} />}
-        {isSleepTimerOpen && <SleepTimerModal isOpen onClose={() => setIsSleepTimerOpen(false)} />}
-        {isStatsOpen && <StatsModal isOpen onClose={() => setIsStatsOpen(false)} />}
-        {isRemoteOpen && <WebRemoteModal isOpen onClose={() => setIsRemoteOpen(false)} />}
-        {isSettingsOpen && <SettingsModal isOpen onClose={() => setIsSettingsOpen(false)} />}
-        {isShortcutsOpen && <ShortcutsModal isOpen onClose={() => setIsShortcutsOpen(false)} />}
+        <Presence open={isVisualizerOpen}><AmbientVisualizerView isOpen onClose={() => setIsVisualizerOpen(false)} /></Presence>
+        <Presence open={isEqualizerOpen}><EqualizerModal isOpen onClose={() => setIsEqualizerOpen(false)} /></Presence>
+        <Presence open={isSleepTimerOpen}><SleepTimerModal isOpen onClose={() => setIsSleepTimerOpen(false)} /></Presence>
+        <Presence open={isStatsOpen}><StatsModal isOpen onClose={() => setIsStatsOpen(false)} /></Presence>
+        <Presence open={isRemoteOpen}><WebRemoteModal isOpen onClose={() => setIsRemoteOpen(false)} /></Presence>
+        <Presence open={isSettingsOpen}><SettingsModal isOpen onClose={() => setIsSettingsOpen(false)} /></Presence>
+        <Presence open={isShortcutsOpen}><ShortcutsModal isOpen onClose={() => setIsShortcutsOpen(false)} /></Presence>
       </Suspense>
 
       {/* Floating In-App Lyric Bar (Draggable, Opacity, Pinned) */}
@@ -583,6 +619,7 @@ export const App: React.FC = () => {
 
       {/* Notifications (e.g. a track that could not be played), top-right, close after 10 s */}
       <ToastHost />
+      <TextPromptHost />
     </div>
   );
 };

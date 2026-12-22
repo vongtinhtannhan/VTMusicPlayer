@@ -78,7 +78,7 @@ test('N03 smart: sanitize bỏ dữ liệu sai', () => {
   assert.equal(clean[0].rules.length, 1);
 });
 
-test('N04 backup: khứ hồi giữ sao, yêu thích, playlist và loại bài ngoài thư viện', () => {
+test('N04 backup: khứ hồi giữ sao, yêu thích, playlist; bài Subsonic chưa chấm chỉ có trong playlist', () => {
   const old = [
     mk('a', { path: 'C:\\Music\\a.flac', rating: 5, isFavorite: true, genre: 'Jazz', title: 'Đã sửa' }),
     mk('b', { path: 'C:\\Music\\b.flac' }),
@@ -86,8 +86,8 @@ test('N04 backup: khứ hồi giữ sao, yêu thích, playlist và loại bài n
   ];
   const playlists = [{ id: 'pl1', name: 'P', trackIds: ['a', 'b', 's'], createdAt: 1, updatedAt: 1 }];
   const data = backup.buildBackup(old, playlists, [], { vt_music_prefs: '{}' }, '1.0', 5);
-  assert.equal(data.tracks.length, 2, 'bài Subsonic không được sao lưu');
-  assert.equal(data.playlists[0].refs.length, 2);
+  assert.equal(data.tracks.length, 2, 'bài Subsonic chưa chấm không cần bản ghi riêng');
+  assert.equal(data.playlists[0].refs.length, 3);
 
   const parsed = backup.parseBackup(JSON.stringify(data));
   // Thư viện mới: id khác, thẻ gốc, thiếu bài b.
@@ -100,7 +100,7 @@ test('N04 backup: khứ hồi giữ sao, yêu thích, playlist và loại bài n
   assert.equal(result.tracks[0].isFavorite, true);
   assert.equal(result.playlistsAdded, 1);
   same(result.playlists[0].trackIds, ['x1']);
-  assert.equal(result.missingPlaylistEntries, 1);
+  assert.equal(result.missingPlaylistEntries, 2);
 });
 
 test('N05 backup: gộp playlist cùng id, không trùng bài; loại khóa cài đặt lạ', () => {

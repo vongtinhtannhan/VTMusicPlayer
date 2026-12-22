@@ -13,28 +13,71 @@ export const BACKUP_VERSION = 1;
 /** Khóa localStorage được sao lưu. Cố ý loại cấu hình Subsonic và Scrobble (chứa mật khẩu / session). */
 export const BACKUP_SETTING_KEYS = [
   'vt_music_prefs',
-  'vt_music_equalizer',
-  'vt_music_audio_effects',
-  'vt_music_peq',
   'vt_music_favorite_albums',
-  'vt_music_floating_lyric_settings',
-  'vt_music_lyrics_translation_enabled',
-  'vt_music_lyrics_fallback_sources',
   'vt_music_radio_stations',
-  'vt_music_podcast_channels',
-  'vt_music_podcast_positions',
-  'vt_music_podcast_completed',
+  'vt_music_radio_meta',
   'vt_now_playing_cover_style',
   'vt_desktop_lyric_settings',
   'vt_music_play_modes',
   'vt-songs-sort',
 ] as const;
 
+/** Khóa IndexedDB (idb-keyval, kho mặc định) được sao lưu, kèm kiểu dữ liệu phải có. */
+const DB_SETTINGS: Record<string, 'object' | 'array' | 'boolean'> = {
+  vt_music_equalizer: 'object',
+  vt_music_audio_effects: 'object',
+  vt_music_peq: 'object',
+  vt_music_floating_lyric_settings: 'object',
+  vt_music_lyrics_translation_enabled: 'boolean',
+  vt_music_lyrics_fallback_sources: 'boolean',
+  vt_music_podcast_channels: 'array',
+  vt_music_podcast_positions: 'object',
+  vt_music_podcast_completed: 'object',
+};
+/** Tiến độ nghe từng tập podcast: mỗi tập một khóa. */
+const PODCAST_PROGRESS_PREFIX = 'vt_music_podcast_progress_';
+
+/** Khóa IndexedDB có được sao lưu / khôi phục không. */
+export const isBackupDbKey = (key: unknown): key is string =>
+  typeof key === 'string' && (Object.hasOwn(DB_SETTINGS, key) || key.startsWith(PODCAST_PROGRESS_PREFIX));
+
+const EQ_BANDS = 10;
+const EQ_LIMIT_DB = 12;
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** Giá trị đã kiểm tra, hoặc undefined nếu không dùng được (tệp hỏng hay bị sửa tay). */
+function cleanDbSetting(key: string, value: unknown): unknown {
+  const shape = DB_SETTINGS[key] ?? 'object';
+  if (shape === 'boolean') return typeof value === 'boolean' ? value : undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value) !== (shape === 'array')) return undefined;
+  if (key === 'vt_music_podcast_channels') {
+    return (value as Array<{ id?: unknown; episodes?: unknown } | null>)
+      .filter((channel) => typeof channel?.id === 'string' && Array.isArray(channel.episodes));
+  }
+  if (key === 'vt_music_equalizer') {
+    const { gains } = value as { gains?: unknown };
+    if (!Array.isArray(gains) || gains.length !== EQ_BANDS) return undefined;
+    return { ...value, gains: gains.map((gain) => finite(gain) ? Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, gain)) : 0) };
+  }
+  if (key === 'vt_music_audio_effects') {
+    const cleaned: Record<string, unknown> = { ...value };
+    for (const name of ['tubeDrive', 'spatialWidth']) {
+      const level = cleaned[name];
+      if (finite(level)) cleaned[name] = Math.max(0, Math.min(100, level));
+      else delete cleaned[name];
+    }
+    return cleaned;
+  }
+  return value;
+}
+
 /** Các trường người dùng có thể đã chỉnh trên từng bài. */
 const USER_FIELDS = [
   'isFavorite', 'favoritedAt', 'rating',
   'title', 'artist', 'album', 'genre', 'year', 'trackNumber',
 ] as const;
+/** Với bài Subsonic, thẻ do máy chủ quyết định nên chỉ giữ đánh giá của người dùng. */
+const REMOTE_USER_FIELDS = ['isFavorite', 'favoritedAt', 'rating'] as const;
 
 export interface BackupTrack {
   key: string;
@@ -62,18 +105,24 @@ export interface LibraryBackup {
   playlists: BackupPlaylist[];
   smartPlaylists: CustomSmartPlaylist[];
   settings: Record<string, string>;
+  /** Cài đặt nằm trong IndexedDB (có từ bản 1.3.8; tệp cũ không có). */
+  dbSettings: Record<string, unknown>;
+  /** Số mục playlist không sao lưu được (bài đã mất hoặc không thuộc thư viện). */
+  omittedEntries?: number;
 }
 
 export function trackKey(track: Track): string {
+  // Id Subsonic chứa địa chỉ máy chủ và tên đăng nhập; chỉ giữ id bài trên máy chủ.
+  if (track.source === 'subsonic') return `s:${track.id.split(':').at(-1)!.replace(/^subsonic_/, '')}`;
   return track.path ? `p:${track.path.toLowerCase()}` : fallbackKey(track);
 }
 
 export function fallbackKey(track: Track): string {
   const norm = (value: string | undefined) => (value ?? '').trim().toLowerCase();
-  return `f:${norm(track.title)}|${norm(track.artist)}|${norm(track.album)}|${Math.round(track.duration || 0)}`;
+  return `${track.source === 'subsonic' ? 'sf' : 'f'}:${norm(track.title)}|${norm(track.artist)}|${norm(track.album)}|${Math.round(track.duration || 0)}`;
 }
 
-const isLocal = (track: Track) => track.source === 'local';
+const isBackedUp = (track: Track) => track.source === 'local' || track.source === 'subsonic';
 
 export function buildBackup(
   tracks: readonly Track[],
@@ -82,20 +131,25 @@ export function buildBackup(
   settings: Record<string, string>,
   appVersion?: string,
   now = Date.now(),
+  dbSettings: Record<string, unknown> = {},
 ): LibraryBackup {
   const byId = new Map(tracks.map((track) => [track.id, track]));
   const backupTracks: BackupTrack[] = [];
   for (const track of tracks) {
-    if (!isLocal(track)) continue;
+    if (!isBackedUp(track)) continue;
+    const remote = track.source === 'subsonic';
     const fields: BackupTrack['fields'] = {};
-    for (const name of USER_FIELDS) {
+    for (const name of remote ? REMOTE_USER_FIELDS : USER_FIELDS) {
       const value = track[name];
       if (value !== undefined && value !== null && value !== '') (fields as Record<string, unknown>)[name] = value;
     }
     const entry: BackupTrack = { key: trackKey(track), fallbackKey: fallbackKey(track), fields };
     if (track.localLrcText) entry.localLrcText = track.localLrcText;
+    // Danh mục trên máy chủ có thể rất lớn; bài chưa được chấm hay sửa thì không có gì để giữ.
+    if (remote && !fields.isFavorite && !fields.rating && !entry.localLrcText) continue;
     backupTracks.push(entry);
   }
+  let omittedEntries = 0;
   const backupPlaylists: BackupPlaylist[] = playlists.map((playlist) => ({
     id: playlist.id,
     name: playlist.name,
@@ -104,7 +158,9 @@ export function buildBackup(
     updatedAt: playlist.updatedAt,
     refs: playlist.trackIds.flatMap((id) => {
       const track = byId.get(id);
-      return track && isLocal(track) ? [{ key: trackKey(track), fallbackKey: fallbackKey(track) }] : [];
+      if (track && isBackedUp(track)) return [{ key: trackKey(track), fallbackKey: fallbackKey(track) }];
+      omittedEntries++;
+      return [];
     }),
   }));
   return {
@@ -116,6 +172,8 @@ export function buildBackup(
     playlists: backupPlaylists,
     smartPlaylists: [...smartPlaylists],
     settings,
+    dbSettings,
+    omittedEntries,
   };
 }
 
@@ -180,6 +238,14 @@ export function parseBackup(text: string): LibraryBackup {
     }
   }
 
+  const dbSettings: Record<string, unknown> = {};
+  if (raw.dbSettings && typeof raw.dbSettings === 'object') {
+    for (const [key, value] of Object.entries(raw.dbSettings)) {
+      const cleaned = isBackupDbKey(key) ? cleanDbSetting(key, value) : undefined;
+      if (cleaned !== undefined) dbSettings[key] = cleaned;
+    }
+  }
+
   return {
     format: BACKUP_FORMAT,
     version: raw.version,
@@ -189,6 +255,7 @@ export function parseBackup(text: string): LibraryBackup {
     playlists,
     smartPlaylists: sanitizeSmartPlaylists(raw.smartPlaylists),
     settings,
+    dbSettings,
   };
 }
 
@@ -212,8 +279,8 @@ export function applyBackup(tracks: readonly Track[], playlists: readonly Playli
   const byKey = new Map<string, Track>();
   const byFallback = new Map<string, Track>();
   for (const track of tracks) {
-    if (!isLocal(track)) continue;
-    if (track.path) byKey.set(trackKey(track), track);
+    if (!isBackedUp(track)) continue;
+    if (track.path || track.source === 'subsonic') byKey.set(trackKey(track), track);
     if (!byFallback.has(fallbackKey(track))) byFallback.set(fallbackKey(track), track);
   }
   // Tên/nghệ sĩ có thể đã được người dùng sửa, nên cũng lập chỉ mục theo bản gốc không cần thiết:

@@ -300,7 +300,7 @@
         </div>
         <div class="version-badge">
           <span>Phiên bản:</span>
-          <strong>1.2.32602</strong>
+          <strong>1.3.9</strong>
         </div>
       </div>
 
@@ -322,6 +322,7 @@
 
     <!-- Table of Contents -->
     <div class="toc-grid">
+      <a href="#whats-new" class="toc-item">🆕 Có Gì Mới</a>
       <a href="#shortcuts" class="toc-item">⌨️ Bảng Phím Tắt Điều Hướng</a>
       <a href="#dsp" class="toc-item">🎚️ Bộ Cân Bằng EQ & DSP Đèn</a>
       <a href="#playback" class="toc-item">✨ Crossfade & Sleep Timer</a>
@@ -330,6 +331,44 @@
       <a href="#smart-library" class="toc-item">📁 Danh Sách Phát & Dọn Trùng</a>
       <a href="#remote" class="toc-item">📱 Web Remote & Discord RPC</a>
     </div>
+
+    <!-- What's new -->
+    <section id="whats-new">
+      <h2>
+        <span>🆕 Có Gì Mới Trong Phiên Bản Này</span>
+      </h2>
+      <div class="feature-grid">
+        <div class="feature-box">
+          <h4>↩️ Hoàn tác khi xóa</h4>
+          <p>Xóa một bài hát hoặc một playlist xong sẽ có nút <strong>Hoàn tác</strong> trong 8 giây. Bài được trả về đúng vị trí trong thư viện và playlist, nhưng không tự quay lại hàng chờ.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>⏱️ Thanh thời gian rõ hơn</h4>
+          <p>Rê chuột để xem mốc thời gian sẽ tua tới; kéo thì chỉ tua khi thả chuột. Khi lặp đoạn A–B, hai điểm và đoạn lặp hiện ngay trên thanh.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>💾 Sao lưu đầy đủ hơn</h4>
+          <p>Tệp sao lưu có thêm bộ chỉnh âm, kênh podcast, cài đặt lời và số sao của bài Subsonic. Tệp sao lưu cũ vẫn dùng được.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>🚀 Quét nhạc và mở app nhanh hơn</h4>
+          <p>Thêm thư mục nhạc lớn nhanh hơn nhiều, kể cả các tệp MP3 cũ trước đây báo lỗi không đọc được. Mở app không còn phải chờ mạng.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>✨ Chuyển động mượt, nhẹ máy</h4>
+          <p>Ảnh bìa bay từ thanh phát lên màn hình Đang phát, tim và sao nảy nhẹ khi bấm. Hiệu ứng nền tự dừng khi bạn chuyển sang cửa sổ khác.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>🔧 Sửa lỗi</h4>
+          <p>Tạo được playlist trên bản Windows; quét lại thư viện không mất số sao; Mini Player hiện đúng lời của bài mới; hẹn giờ ngủ luôn dừng nhạc đúng lúc.</p>
+        </div>
+      </div>
+    </section>
 
     <!-- Section 1: Shortcuts -->
     <section id="shortcuts">
@@ -367,7 +406,7 @@
           </tr>
           <tr>
             <td><kbd>↑</kbd> / <kbd>↓</kbd></td>
-            <td>Tăng / Giảm âm lượng (+5% / -5%)</td>
+            <td>Tăng / Giảm âm lượng (+5% / -5%). Khi đang tắt tiếng, tăng âm lượng sẽ bật tiếng lại, còn giảm thì vẫn tắt tiếng</td>
           </tr>
           <tr>
             <td><kbd>M</kbd></td>
@@ -398,10 +437,6 @@
             <td>Mở Hộp thoại Hẹn giờ tắt nhạc (Sleep Timer)</td>
           </tr>
           <tr>
-            <td><kbd>D</kbd></td>
-            <td>Mở Công cụ Quét & Dọn dẹp bài hát trùng lặp (Duplicate Cleaner)</td>
-          </tr>
-          <tr>
             <td><kbd>N</kbd></td>
             <td>Bật / Tắt Chế độ Mini Player thu nhỏ góc màn hình</td>
           </tr>
@@ -414,7 +449,7 @@
             <td>Chuyển nhanh các tab: 1-Bài hát, 2-Album, 3-Nghệ sĩ, 4-Playlist, 5-Radio, 6-Podcasts, 7-Navidrome</td>
           </tr>
           <tr>
-            <td><kbd>/</kbd> hoặc <kbd>Ctrl</kbd> + <kbd>F</kbd></td>
+            <td><kbd>/</kbd></td>
             <td>Đưa con trỏ nhanh vào ô Tìm kiếm bài hát</td>
           </tr>
           <tr>
@@ -426,7 +461,7 @@
             <td>Đóng nhanh bất kỳ cửa sổ, modal hoặc giao diện toàn màn hình nào</td>
           </tr>
           <tr>
-            <td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> / <kbd>←</kbd> / <kbd>→</kbd></td>
+            <td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> / <kbd>←</kbd> / <kbd>→</kbd> / <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>M</kbd></td>
             <td><strong>Phím tắt toàn cầu (Global Hotkeys):</strong> Điều khiển nhạc kể cả khi đang chơi game hoặc ẩn app</td>
           </tr>
         </tbody>
@@ -461,7 +496,7 @@
 
         <div class="feature-box">
           <h4>🔊 Chuẩn Hóa Âm Lượng (Loudness Normalization)</h4>
-          <p>Bộ nén động học tự động theo chuẩn ReplayGain / EBU R128 (-24dB), giúp mức âm lượng giữa các ca khúc thu âm ở các thời kỳ khác nhau luôn đồng đều, không bị bài quá to bài quá nhỏ.</p>
+          <p>Tự động cân mức âm lượng theo chuẩn ReplayGain / EBU R128 (mức đích -14, -16 hoặc -18 LUFS), giúp mức âm lượng giữa các ca khúc thu âm ở các thời kỳ khác nhau luôn đồng đều, không bị bài quá to bài quá nhỏ.</p>
         </div>
       </div>
     </section>
@@ -474,12 +509,22 @@
       <div class="feature-grid">
         <div class="feature-box">
           <h4>🔀 Chuyển bài mượt không khoảng lặng (Crossfade)</h4>
-          <p>Tùy chỉnh thời gian giao thoa từ 1s đến 12s. Khi bài hát sắp kết thúc, âm lượng sẽ giảm dần đều trong khi bài tiếp theo tăng dần âm lượng, mang lại trải nghiệm nghe nhạc liên khúc vô cùng thư giãn.</p>
+          <p>Tùy chỉnh thời gian giao thoa từ 1 đến 10 giây. Khi bài hát sắp kết thúc, âm lượng sẽ giảm dần đều trong khi bài tiếp theo tăng dần âm lượng, mang lại trải nghiệm nghe nhạc liên khúc vô cùng thư giãn.</p>
         </div>
 
         <div class="feature-box">
           <h4>🌙 Hẹn giờ tắt nhạc thông minh (Sleep Timer)</h4>
-          <p>Hẹn giờ tự động tắt sau 15, 30, 45, 60, 90 phút hoặc <strong>ngay sau khi phát hết bài hát hiện tại</strong>. Trong 30 giây cuối cùng, âm lượng sẽ giảm dần về 0dB để bạn đi vào giấc ngủ tự nhiên.</p>
+          <p>Hẹn giờ tự động tắt sau 15, 30, 45, 60, 90 phút hoặc <strong>ngay sau khi phát hết bài hát hiện tại</strong>. Trong 3 giây cuối, âm lượng giảm dần rồi nhạc dừng hẳn, kể cả khi bài vừa chuyển đúng lúc đó.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>🔗 Phát liền mạch (Gapless)</h4>
+          <p>Bật ở <strong>Cài đặt → Chung</strong> (mặc định tắt). Bài kế tiếp được nạp sẵn và phát ngay khi bài hiện tại hết, không cắt phần đuôi; hợp với album live hoặc nhạc liền mạch. Điểm nối có thể lệch vài chục mili giây. Không áp dụng cho chế độ độc quyền, radio và podcast.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>🔁 Lặp đoạn A–B</h4>
+          <p>Bấm nút <strong>A–B</strong> ở thanh phát: lần 1 đặt điểm A, lần 2 đặt điểm B và bắt đầu lặp, lần 3 tắt. Đoạn lặp tự xóa khi đổi bài.</p>
         </div>
 
         <div class="feature-box">
@@ -502,7 +547,7 @@
       <div class="feature-grid">
         <div class="feature-box">
           <h4>📁 Tự động nạp file .LRC cạnh bài hát</h4>
-          <p>Hệ thống tự động quét và nạp các tệp lời bài hát (.lrc hoặc .txt) trùng tên đặt cùng thư mục với file nhạc trên máy tính, hoàn toàn không cần thao tác thủ công.</p>
+          <p>Hệ thống tự động quét và nạp các tệp lời bài hát (.lrc hoặc .txt) trùng tên đặt cùng thư mục với file nhạc trên máy tính, hoàn toàn không cần thao tác thủ công. Thẻ <code>[offset:]</code> trong tệp .lrc cũng được áp dụng.</p>
         </div>
 
         <div class="feature-box">
@@ -573,7 +618,12 @@
 
         <div class="feature-box">
           <h4>⭐ Danh Sách Phát Thông Minh (Smart Playlists)</h4>
-          <p>Tự động cập nhật 4 danh sách thông minh: <em>Nghe nhiều nhất (Top Played)</em>, <em>Hi-Res Lossless (24-bit / 96k+)</em>, <em>Mới thêm gần đây (Recently Added)</em>, và <em>Yêu thích tuyển chọn (Favorites)</em>.</p>
+          <p>Tự động cập nhật 4 danh sách thông minh: <em>Nghe nhiều nhất (Top Played)</em>, <em>Hi-Res Lossless (24-bit / 96k+)</em>, <em>Mới thêm gần đây (Recently Added)</em>, và <em>Yêu thích tuyển chọn (Favorites)</em>. Bấm <strong>+</strong> để tự tạo danh sách theo số sao, thể loại, năm, lượt nghe…; danh sách sắp xếp ngẫu nhiên có nút <strong>Xáo lại</strong>.</p>
+        </div>
+
+        <div class="feature-box">
+          <h4>💾 Sao Lưu & Khôi Phục</h4>
+          <p>Vào <strong>Cài đặt → Thư viện nhạc → Sao lưu ra tệp…</strong> để lưu playlist, yêu thích, số sao, thẻ đã sửa, lời đính kèm, podcast và cài đặt. Trước khi khôi phục, hãy thêm lại thư mục nhạc và đồng bộ Subsonic, sau đó bấm <strong>Tải lại ngay</strong> để áp dụng cài đặt. Tệp không chứa nhạc, ảnh bìa hay thông tin đăng nhập Subsonic.</p>
         </div>
 
         <div class="feature-box">
@@ -624,7 +674,7 @@
     <!-- Footer -->
     <footer>
       <p style="font-weight: 700; color: #fff; margin-bottom: 6px;">
-        VT Music Player Pro - Phiên bản 1.2.32602
+        VT Music Player Pro - Phiên bản 1.3.9
       </p>
       <p>
         Tác giả: <strong>Vong Tình Tán Nhân</strong> • Phát triển và bảo trợ bởi <strong>VPP Đặng Ngoan</strong>

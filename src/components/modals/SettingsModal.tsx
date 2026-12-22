@@ -130,7 +130,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   });
   const [scrobbleLogs, setScrobbleLogs] = useState<ScrobbleLog[]>([]);
   const [offlineCopies, setOfflineCopies] = useState(() => AudioStorage.isOfflineCopyEnabled());
-  const [backupState, setBackupState] = useState<{ busy: boolean; kind: 'ok' | 'error'; text: string } | null>(null);
+  const [backupState, setBackupState] = useState<{ busy: boolean; kind: 'ok' | 'error'; text: string; reload?: boolean } | null>(null);
   const backupInput = React.useRef<HTMLInputElement>(null);
   const [releaseState, setReleaseState] = useState<{ running: boolean; message: string }>({ running: false, message: '' });
 
@@ -253,7 +253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   </SettingRow>
                   <SettingRow
                     title="Phát liền mạch (Gapless)"
-                    description="Nối bài kế tiếp ngay khi bài hiện tại sắp hết, không để khoảng lặng — hữu ích với album live hoặc nhạc liền mạch. Dùng một chồng âm rất ngắn (khoảng 0,25 giây); không áp dụng cho chế độ Exclusive, radio và podcast."
+                    description="Nạp sẵn bài kế tiếp và cho phát ngay khi bài hiện tại hết, không cắt phần đuôi — hữu ích với album live hoặc nhạc liền mạch. Điểm nối có thể lệch vài chục mili giây; không áp dụng cho chế độ Exclusive, radio và podcast."
                   >
                     <Toggle checked={prefs.gapless} onChange={(v) => setPref('gapless', v)} label="Phát liền mạch" />
                   </SettingRow>
@@ -664,9 +664,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <div>
                     <h5 className="text-xs font-bold text-white">Sao lưu &amp; khôi phục dữ liệu cá nhân</h5>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Lưu playlist, smart playlist, yêu thích, số sao, thẻ đã sửa, lời bài hát đính kèm và cài đặt vào một tệp JSON.
+                      Lưu playlist, smart playlist, yêu thích, số sao (cả bài Subsonic), thẻ đã sửa, lời bài hát đính kèm, kênh podcast và cài đặt (gồm bộ chỉnh âm) vào một tệp JSON.
                       Không gồm tệp nhạc, ảnh bìa, thông tin đăng nhập Subsonic/Scrobble. Thống kê nghe nhạc có mục xuất riêng trong VT Wrapped.
-                      Khi khôi phục, bài hát được nhận diện theo đường dẫn tệp; hãy thêm lại thư mục nhạc trước.
+                      Khi khôi phục, bài hát được nhận diện theo đường dẫn tệp; hãy thêm lại thư mục nhạc và đồng bộ Subsonic trước.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
@@ -677,7 +677,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                         try {
                           const { exportLibraryBackup } = await import('../../services/backupIo');
                           const done = await exportLibraryBackup();
-                          setBackupState({ busy: false, kind: 'ok', text: `Đã sao lưu ${done.tracks} bài và ${done.playlists} playlist.` });
+                          setBackupState({ busy: false, kind: 'ok', text: `Đã sao lưu ${done.tracks} bài và ${done.playlists} playlist.${done.omittedEntries ? ` ${done.omittedEntries} mục trong playlist không sao lưu được vì bài không còn trong thư viện.` : ''}` });
                         } catch (error) {
                           setBackupState({ busy: false, kind: 'error', text: error instanceof Error ? error.message : 'Sao lưu thất bại.' });
                         }
@@ -710,7 +710,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                           setBackupState({
                             busy: false,
                             kind: 'ok',
-                            text: `Đã khôi phục ${r.matchedTracks} bài (${r.unmatchedTracks} bài không còn trong thư viện), thêm ${r.playlistsAdded} playlist, gộp ${r.playlistsMerged} playlist, ${r.smartPlaylists} smart playlist, ${r.settingsRestored} nhóm cài đặt. Tải lại ứng dụng để áp dụng cài đặt.`,
+                            text: `Đã khôi phục ${r.matchedTracks} bài (${r.unmatchedTracks} bài không còn trong thư viện), thêm ${r.playlistsAdded} playlist, gộp ${r.playlistsMerged} playlist${r.missingPlaylistEntries ? ` (thiếu ${r.missingPlaylistEntries} mục)` : ''}, ${r.smartPlaylists} smart playlist, ${r.settingsRestored} mục cài đặt. Tải lại ứng dụng để áp dụng cài đặt.`,
+                            reload: r.settingsRestored > 0,
                           });
                         } catch (error) {
                           setBackupState({ busy: false, kind: 'error', text: error instanceof Error ? error.message : 'Khôi phục thất bại.' });
@@ -719,6 +720,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     />
                     {backupState && (
                       <span className={`text-[11px] ${backupState.kind === 'error' ? 'text-rose-400' : 'text-zinc-400'}`} role="status">{backupState.text}</span>
+                    )}
+                    {backupState?.reload && (
+                      <button onClick={() => window.location.reload()} className="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition-colors">
+                        Tải lại ngay
+                      </button>
                     )}
                   </div>
                 </div>

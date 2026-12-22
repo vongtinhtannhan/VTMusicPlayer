@@ -60,6 +60,8 @@ interface PlayerState {
   resume: () => Promise<void>;
   seek: (seconds: number) => void;
   setVolume: (vol: number) => void;
+  /** Tăng/giảm âm lượng theo bước (phím tắt). Giảm khi đang tắt tiếng không bật tiếng lại. */
+  nudgeVolume: (delta: number) => void;
   setPlaybackRate: (rate: number) => void;
   setPreservesPitch: (preserve: boolean) => void;
   toggleMute: () => void;
@@ -83,11 +85,17 @@ let sleepInterval: number | null = null;
 let crossfadeTriggered = false;
 // Gapless join: the next track was already started for this one (decided once per track).
 let gaplessTriggered = false;
-// Set right before a gapless playNext() so the transition uses a short seamless overlap.
+// Set right before a gapless playNext() so the transition waits for the tail instead of fading.
 let gaplessJoin = false;
-// Start a gapless join this long before the end (timeupdate fires about every 250 ms).
+// Hand over to the next track this long before the end (timeupdate fires about every 250 ms).
+// The old track still plays to its last sample on the other deck.
 const GAPLESS_LEAD_SECONDS = 0.6;
-const GAPLESS_FADE_SECONDS = 0.25;
+// Load the next track on the idle deck this long before the end, so it can start at once.
+const GAPLESS_PRELOAD_SECONDS = 10;
+/** Value of pendingCrossfadeSeconds for a gapless join: no fade, start when the tail ends. */
+const GAPLESS_JOIN = 0;
+// Track (and its URL) being prepared, or already prepared, on the idle deck.
+let gaplessPreload: { trackId: string; url: string } | null = null;
 let recordedTrackId: string | null = null;
 let activePlayRequest = 0;
 let wantsPlayback = false;
@@ -100,7 +108,10 @@ let reportedListenSeconds = 0;
 let remoteListenerCleanup: (() => void) | null = null;
 let automaticTransitionPending = false;
 let sleepVolumeAdjusted = false;
-// Fade length for the next playTrack() call when it should overlap the playing track.
+// Identifies the final fade of the running sleep timer; setting or cancelling a timer voids it.
+let sleepFadeToken = 0;
+// Fade length for the next playTrack() call when it should overlap the playing track
+// (GAPLESS_JOIN = no overlap: start exactly when the playing track ends).
 let pendingCrossfadeSeconds: number | null = null;
 let effectsUnsubscribe: (() => void) | null = null;
 // Start the automatic crossfade this long before its fade would have to begin, to cover
@@ -212,6 +223,26 @@ function planCrossfade(outgoing: Track | null, incoming: Track | null, seconds: 
   if (!audioEngine.canCrossfade() || useAudioOutputStore.getState().exclusiveEnabled) return null;
   const decision = decideCrossfade(outgoing, incoming, seconds, audioEngine.getDuration());
   return decision.ok ? decision.seconds : null;
+}
+
+/** Whether playback may run on from `outgoing` into `incoming` without a gap. */
+function canJoinGapless(outgoing: Track, incoming: Track | null): incoming is Track {
+  return Boolean(incoming) && incoming!.id !== outgoing.id && !outgoing.isLiveStream &&
+    [outgoing, incoming!].every((track) => track.source !== 'radio' && track.source !== 'podcast') &&
+    audioEngine.canCrossfade() && !useAudioOutputStore.getState().exclusiveEnabled;
+}
+
+/** Load the next track on the idle deck ahead of a gapless join. Best effort: playTrack() loads it anyway. */
+function preloadNext(track: Track) {
+  if (gaplessPreload?.trackId === track.id) return;
+  const entry = { trackId: track.id, url: '' };
+  gaplessPreload = entry;
+  const isCurrent = () => gaplessPreload === entry;
+  void AudioStorage.resolveTrackUrl(track, isCurrent).then((url) => {
+    if (!isCurrent() || !url) return;
+    entry.url = url;
+    audioEngine.preload(url);
+  }).catch(() => {});
 }
 
 // Start counting a new listen of the current track (new track or repeat-one loop).
@@ -351,10 +382,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       // Crossfade: start the next track on the other deck while this one is still playing.
-      const { crossfadeSeconds, playNext, isPlaying, repeatMode } = get();
+      const { crossfadeSeconds, playNext, isPlaying, repeatMode, abLoop } = get();
       if (
         crossfadeSeconds > 0 &&
         isPlaying &&
+        // An A–B loop (or one being marked) keeps this track; B may lie inside the fade.
+        abLoop.a === null &&
         !get().sleepAtTrackEnd &&
         !get().isLoading &&
         !crossfadeTriggered &&
@@ -378,15 +411,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       // Lặp đoạn A–B: quay về A khi chạm B.
-      const { abLoop } = get();
       if (abLoop.a !== null && abLoop.b !== null && ct >= abLoop.b && !active().seeking) {
         audioEngine.seek(abLoop.a);
         set({ currentTime: abLoop.a });
         return;
       }
 
-      // Gapless: nối thẳng sang bài kế tiếp ngay trước khi bài này hết, kể cả khi crossfade tắt
-      // hoặc bị bỏ qua (cùng album). Bài cũ vẫn phát nốt phần đuôi trên deck còn lại.
+      // Gapless: nạp sẵn bài kế tiếp trên deck rảnh, rồi cho nó chạy đúng lúc bài này hết, kể cả
+      // khi crossfade tắt hoặc bị bỏ qua (cùng album). Bài cũ phát trọn phần đuôi trên deck của nó.
       if (
         usePrefsStore.getState().gapless &&
         isPlaying &&
@@ -401,18 +433,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         currentTrack
       ) {
         const wallSecondsLeft = (dur - ct) / (get().playbackRate || 1);
-        if (wallSecondsLeft <= GAPLESS_LEAD_SECONDS) {
-          gaplessTriggered = true;
+        if (wallSecondsLeft <= GAPLESS_PRELOAD_SECONDS) {
           const upcoming = peekNextTrack(repeatMode);
-          if (
-            upcoming && upcoming.id !== currentTrack.id &&
-            currentTrack.source !== 'radio' && currentTrack.source !== 'podcast' && !currentTrack.isLiveStream &&
-            upcoming.source !== 'radio' && upcoming.source !== 'podcast' &&
-            audioEngine.canCrossfade() && !useAudioOutputStore.getState().exclusiveEnabled
-          ) {
-            automaticTransitionPending = true;
-            gaplessJoin = true;
-            void playNext(true);
+          const joinable = canJoinGapless(currentTrack, upcoming);
+          if (wallSecondsLeft <= GAPLESS_LEAD_SECONDS) {
+            gaplessTriggered = true;
+            if (joinable) {
+              automaticTransitionPending = true;
+              gaplessJoin = true;
+              void playNext(true);
+            }
+          } else if (joinable) {
+            preloadNext(upcoming);
           }
         }
       }
@@ -487,6 +519,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       saveLoadedPodcastPosition();
       flushListenTime();
       lastObservedAudioTime = null;
+      // B sát cuối bài: bài hết trước khi timeupdate kịp thấy điểm B.
+      const { abLoop } = get();
+      if (abLoop.a !== null && abLoop.b !== null) {
+        seek(abLoop.a);
+        void resume();
+        return;
+      }
       if (get().sleepAtTrackEnd) {
         // Sleep timer "end of this track": stop here, with the next entry loaded (paused) so
         // Play continues the queue in the morning.
@@ -573,6 +612,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       onNext: () => get().playNext(),
       onPrev: () => get().playPrevious(),
       onSeek: (seconds) => get().seek(seconds),
+      onSeekBy: (seconds) => get().seek(audioEngine.getCurrentTime() + seconds),
     });
   },
 
@@ -593,8 +633,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     wantsPlayback = autoplay;
     // A crossfade moves the playing track to the other deck, where it keeps sounding;
     // otherwise any tail still fading from an earlier crossfade stops now.
+    const preloaded = gaplessPreload?.trackId === track.id ? gaplessPreload.url : '';
+    gaplessPreload = null;
     const fadingUrl = crossfadeSeconds !== null ? audioEngine.beginCrossfade() : '';
-    if (crossfadeSeconds === null) audioEngine.stopOutgoing();
+    if (crossfadeSeconds === null) {
+      audioEngine.stopOutgoing();
+      audioEngine.discardPreload();
+    }
     audioEngine.getAudioElement().pause();
 
     flushListenTime();
@@ -611,13 +656,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (requestId !== activePlayRequest) return;
     try {
       if (!useExclusive) {
-        const validUrl = await AudioStorage.resolveTrackUrl(track, () => requestId === activePlayRequest);
+        // A preloaded track keeps its URL: Subsonic builds a new one every time.
+        const validUrl = (crossfadeSeconds !== null && preloaded) ||
+          await AudioStorage.resolveTrackUrl(track, () => requestId === activePlayRequest);
         if (requestId !== activePlayRequest) return;
         if (!validUrl) throw new Error('Audio source unavailable');
         audioEngine.load(validUrl);
         AudioStorage.retainPlaybackUrl(validUrl, fadingUrl);
         audioEngine.setPlaybackRate(get().playbackRate);
         applyLoudness(track, requestId);
+        // A preloaded deck fired loadedmetadata before it became the active one.
+        const known = audioEngine.getDuration();
+        if (Number.isFinite(known) && known > 0) set({ duration: known });
       } else {
         AudioStorage.retainPlaybackUrl('');
         set({ loudnessInfo: { state: 'exclusive' } });
@@ -689,10 +739,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         return;
       }
       audioEngine.setVolume(normalVol);
+      if (crossfadeSeconds === GAPLESS_JOIN && !useExclusive) {
+        await audioEngine.waitForTail();
+        if (requestId !== activePlayRequest) return;
+        if (!wantsPlayback) {
+          set({ isPlaying: false, isLoading: false });
+          return;
+        }
+      }
       await audioEngine.play();
       if (requestId !== activePlayRequest) return;
       // The incoming deck is sounding (at gain 0): now run both equal-power ramps together.
-      if (crossfadeSeconds !== null && !useExclusive) audioEngine.runCrossfade(crossfadeSeconds);
+      if (crossfadeSeconds && !useExclusive) audioEngine.runCrossfade(crossfadeSeconds);
       set({ isPlaying: wantsPlayback, isLoading: false, playbackError: null });
       // Measure what plays next while this track plays, so it starts at its real level.
       const upcoming = peekNextTrack(get().repeatMode);
@@ -763,6 +821,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     void audioEngine.stopExclusive();
     useAudioOutputStore.setState({ status: { mode: 'shared' } });
     pendingCrossfadeSeconds = null;
+    gaplessPreload = null;
+    audioEngine.discardPreload();
     audioEngine.stopOutgoing();
     audioEngine.pause();
     audioEngine.load('');
@@ -849,6 +909,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ volume: safeVol, isMuted: safeVol === 0 });
   },
 
+  nudgeVolume: (delta: number) => {
+    const { isMuted, volume, setVolume } = get();
+    const next = Math.max(0, Math.min(1, volume + delta));
+    if (isMuted && delta < 0) {
+      if (!audioEngine.hasExclusiveSession()) set({ volume: next });
+      return;
+    }
+    setVolume(next);
+  },
+
   toggleMute: () => {
     if (audioEngine.hasExclusiveSession()) return;
     const { isMuted, volume } = get();
@@ -892,8 +962,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const start = (track: Track) => {
       pendingCrossfadeSeconds = planCrossfade(outgoing, track, crossfadeSeconds);
       if (gaplessJoin) {
-        // Gapless join: a short overlap only when the regular crossfade does not apply.
-        if (pendingCrossfadeSeconds === null && outgoing && audioEngine.canCrossfade()) pendingCrossfadeSeconds = GAPLESS_FADE_SECONDS;
+        // Gapless join: only when the regular crossfade does not apply.
+        if (pendingCrossfadeSeconds === null && outgoing && audioEngine.canCrossfade()) pendingCrossfadeSeconds = GAPLESS_JOIN;
         gaplessJoin = false;
       }
       return playTrack(track);
@@ -988,6 +1058,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   startSleepTimer: (minutes: number) => {
     set({ sleepAtTrackEnd: false });
+    sleepFadeToken++;
     if (sleepInterval) {
       clearInterval(sleepInterval);
       sleepInterval = null;
@@ -1015,8 +1086,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           return;
         }
         sleepVolumeAdjusted = true;
-        audioEngine.fadeVolume(0, 3000).then((completed) => {
-          if (!completed) return;
+        const token = ++sleepFadeToken;
+        // The time is up: stop even when a track change or a volume change cut the fade short.
+        audioEngine.fadeVolume(0, 3000).then(() => {
+          if (token !== sleepFadeToken) return;
           get().pause();
           sleepVolumeAdjusted = false;
           audioEngine.setVolume(get().isMuted ? 0 : get().volume);
@@ -1034,6 +1107,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   cancelSleepTimer: () => {
+    sleepFadeToken++;
     if (sleepInterval) {
       clearInterval(sleepInterval);
       sleepInterval = null;

@@ -1,4 +1,5 @@
-import { buildBackup, BACKUP_SETTING_KEYS, parseBackup, type RestoreResult } from './backup';
+import { getMany, keys, setMany } from 'idb-keyval';
+import { buildBackup, BACKUP_SETTING_KEYS, isBackupDbKey, parseBackup, type RestoreResult } from './backup';
 import { useLibraryStore, flushLibrary } from '../stores/useLibraryStore';
 import { useSmartPlaylistStore } from '../stores/useSmartPlaylistStore';
 
@@ -14,6 +15,12 @@ function readSettings(): Record<string, string> {
   return out;
 }
 
+async function readDbSettings(): Promise<Record<string, unknown>> {
+  const wanted = (await keys()).filter(isBackupDbKey);
+  const values = await getMany(wanted);
+  return Object.fromEntries(wanted.map((key, i) => [key, values[i]]).filter(([, value]) => value !== undefined));
+}
+
 function download(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -23,13 +30,13 @@ function download(name: string, text: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function exportLibraryBackup(): Promise<{ tracks: number; playlists: number }> {
+export async function exportLibraryBackup(): Promise<{ tracks: number; playlists: number; omittedEntries: number }> {
   await useLibraryStore.getState().initLibrary();
   const { tracks, playlists } = useLibraryStore.getState();
-  const backup = buildBackup(tracks, playlists, useSmartPlaylistStore.getState().items, readSettings(), __APP_VERSION__);
+  const backup = buildBackup(tracks, playlists, useSmartPlaylistStore.getState().items, readSettings(), __APP_VERSION__, undefined, await readDbSettings());
   const stamp = new Date().toISOString().slice(0, 10);
   download(`vt-music-sao-luu-${stamp}.json`, JSON.stringify(backup));
-  return { tracks: backup.tracks.length, playlists: backup.playlists.length };
+  return { tracks: backup.tracks.length, playlists: backup.playlists.length, omittedEntries: backup.omittedEntries ?? 0 };
 }
 
 export interface ImportSummary extends Pick<RestoreResult, 'matchedTracks' | 'unmatchedTracks' | 'playlistsAdded' | 'playlistsMerged' | 'missingPlaylistEntries'> {
@@ -53,13 +60,15 @@ export async function importLibraryBackup(file: File): Promise<ImportSummary> {
   for (const [key, value] of Object.entries(backup.settings)) {
     try { localStorage.setItem(key, value); restored++; } catch { /* hết dung lượng */ }
   }
+  const dbEntries = Object.entries(backup.dbSettings);
+  if (dbEntries.length) await setMany(dbEntries);
   return {
     matchedTracks: result.matchedTracks,
     unmatchedTracks: result.unmatchedTracks,
     playlistsAdded: result.playlistsAdded,
     playlistsMerged: result.playlistsMerged,
     missingPlaylistEntries: result.missingPlaylistEntries,
-    settingsRestored: restored,
+    settingsRestored: restored + dbEntries.length,
     smartPlaylists: incoming.length,
   };
 }

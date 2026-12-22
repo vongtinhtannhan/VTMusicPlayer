@@ -6,7 +6,7 @@ import { useQueueStore } from '../../stores/useQueueStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import type { Track } from '../../types';
 import { TrackCover } from '../ui/TrackCover';
-import { compareAlbumTracks, groupArtists } from '../../utils/libraryGroups';
+import { artistKey, compareAlbumTracks, createGroupCache, groupArtists } from '../../utils/libraryGroups';
 import { CollectionDetailView } from './CollectionDetailView';
 import { AlphabetFilter } from '../ui/AlphabetFilter';
 import { alphaBucket, compareVi, sortableTitle } from '../../utils/search';
@@ -20,10 +20,11 @@ export const ArtistsView: React.FC = () => {
   const playTrack = usePlayerStore((s) => s.playTrack);
 
   // Group tracks by artist; the first track with art provides the avatar.
-  const artists = useMemo(
-    () => groupArtists(tracks).sort((a, b) => compareVi(sortableTitle(a.artist), sortableTitle(b.artist))),
-    [tracks],
-  );
+  const [artistsOf] = useState(() => createGroupCache(
+    (list) => groupArtists(list).sort((a, b) => compareVi(sortableTitle(a.artist), sortableTitle(b.artist))),
+    (track) => artistKey(track.artist),
+  ));
+  const artists = useMemo(() => artistsOf(tracks), [tracks, artistsOf]);
   const [letter, setLetter] = useState<string | null>(null);
   const availableLetters = useMemo(() => new Set(artists.map((a) => alphaBucket(a.artist))), [artists]);
   const visibleArtists = useMemo(() => {

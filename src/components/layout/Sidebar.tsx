@@ -1,3 +1,4 @@
+import { askText } from '../../stores/usePromptStore';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Music2,
@@ -92,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const handleCreatePlaylist = async () => {
-    const name = window.prompt('Nhập tên danh sách phát mới:', 'Playlist của tôi');
+    const name = await askText({ title: 'Tên danh sách phát mới', initial: 'Playlist của tôi' });
     if (name) {
       const playlist = await createPlaylist(name).catch(() => null);
       if (playlist) openPlaylist(playlist.id);
